@@ -8,6 +8,7 @@ This fork adds native support for **NetBSD 11.1 (i386)**, the **Intel Pentium II
    - Automatically enabled on NetBSD i386 (`-march=pentium3 -msse -mno-sse2 -mno-sse3 -mstackrealign`).
    - Fixes `SurrealEngine/Precomp.h` so `USE_SSE2` is never enabled without SSE2, while keeping `USE_SSE1` enabled.
    - Disables `SurrealGPU` / Vulkan (`-DSURREAL_ENABLE_VULKAN=OFF`) by default so `glslang` / Vulkan SDK are not required on 32-bit vintage hardware.
+   - Disables precompiled headers (`-DSURREAL_ENABLE_PCH=OFF`) by default on NetBSD to avoid GCC `.gch` segfaults under NetBSD PaX ASLR.
 
 2. **Two ThinkPad T23 Renderers**
    - **Fixed-Function OpenGL 1.2/1.3 GLX (`OpenGL1` / `--renderer=opengl1`)** — Designed for S3 SuperSavage hardware / Mesa Amber (`savage_dri`):

@@ -18,6 +18,14 @@ option(SURREAL_ENABLE_GL3 "Enable OpenGL 3.2 Core RenderDevice" ON)
 option(SURREAL_BUILD_TOOLS "Build SurrealEditor and SurrealDebugger" ON)
 option(SURREAL_BUILD_TESTS "Build port verification tests" OFF)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
+	# NetBSD PaX ASLR causes GCC's PCH (.gch) address-space mapping to segfault on i386.
+	set(_SURREAL_DEFAULT_PCH OFF)
+else()
+	set(_SURREAL_DEFAULT_PCH ON)
+endif()
+option(SURREAL_ENABLE_PCH "Enable precompiled headers" ${_SURREAL_DEFAULT_PCH})
+
 if(SURREAL_TARGET_PENTIUM3)
 	if(MSVC)
 		if(CMAKE_SIZEOF_VOID_P EQUAL 4)
@@ -1272,7 +1280,9 @@ set_target_properties(SurrealVideo PROPERTIES C_STANDARD 17)
 
 add_library(SurrealCommon STATIC ${SURREALCOMMON_SOURCES} ${THIRDPARTY_SOURCES})
 set_target_properties(SurrealCommon PROPERTIES CXX_STANDARD 20)
-target_precompile_headers(SurrealCommon PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/SurrealEngine/Precomp.h>)
+if(SURREAL_ENABLE_PCH)
+	target_precompile_headers(SurrealCommon PRIVATE $<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_SOURCE_DIR}/SurrealEngine/Precomp.h>)
+endif()
 
 add_executable(SurrealEngine WIN32 MACOSX_BUNDLE ${SURREALENGINE_SOURCES})
 target_link_libraries(SurrealEngine SurrealCommon ${SURREALCOMMON_LIBS})
