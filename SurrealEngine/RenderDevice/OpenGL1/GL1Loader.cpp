@@ -5,6 +5,7 @@
 #include <surrealwidgets/core/widget.h>
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstring>
 
 static std::string ToLowerASCII(const std::string& s)
@@ -53,7 +54,7 @@ void GL1Functions::Initialize(Widget* viewport)
 	if (version)
 	{
 		int maj = 1, min = 1;
-		if (sscanf(version, "%d.%d", &maj, &min) >= 1)
+		if (std::sscanf(version, "%d.%d", &maj, &min) >= 1)
 		{
 			Caps.MajorVersion = maj;
 			Caps.MinorVersion = min;

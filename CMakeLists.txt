@@ -24,7 +24,9 @@ if(SURREAL_TARGET_PENTIUM3)
 			add_compile_options(/arch:SSE)
 		endif()
 	else()
-		add_compile_options(-march=pentium3 -msse -mno-sse2 -mno-sse3 -mfpmath=sse -mstackrealign)
+		# Do not pass -mfpmath=sse on i386 without SSE2: GCC sets __FLT_EVAL_METHOD__=-1
+		# (float in SSE, double in x87), which omits float_t/double_t in NetBSD <math.h>.
+		add_compile_options(-march=pentium3 -msse -mno-sse2 -mno-sse3 -mstackrealign)
 	endif()
 endif()
 

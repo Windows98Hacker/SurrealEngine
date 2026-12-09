@@ -3,6 +3,7 @@
 #ifdef __NetBSD__
 #include "NetBSDAudioPlayer.h"
 #include "../AudioSource.h"
+#include <sys/types.h>
 #include <sys/audioio.h>
 #include <sys/ioctl.h>
 #include <fcntl.h>
@@ -21,11 +22,11 @@ NetBSDAudioPlayer::NetBSDAudioPlayer(std::unique_ptr<AudioSource> audiosource) :
 	{
 		audio_info_t info;
 		AUDIO_INITINFO(&info);
-		info.play.sample_rate = static_cast<u_int>(rate);
+		info.play.sample_rate = static_cast<unsigned int>(rate);
 		info.play.channels = 2;
 		info.play.precision = 16;
 		info.play.encoding = AUDIO_ENCODING_SLINEAR_LE;
-		info.blocksize = static_cast<u_int>(fragment_frames * 2 * sizeof(int16_t));
+		info.blocksize = static_cast<unsigned int>(fragment_frames * 2 * sizeof(int16_t));
 		if (ioctl(audio_fd, AUDIO_SETINFO, &info) < 0)
 			return false;
 		if (ioctl(audio_fd, AUDIO_GETINFO, &info) == 0 && info.play.sample_rate > 0)

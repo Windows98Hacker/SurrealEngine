@@ -5,7 +5,7 @@ This fork adds native support for **NetBSD 11.1 (i386)**, the **Intel Pentium II
 ## What This Port Adds
 
 1. **Pentium III-M (i386, SSE1-only) Build Target (`SURREAL_TARGET_PENTIUM3`)**
-   - Automatically enabled on NetBSD i386 (`-march=pentium3 -msse -mno-sse2 -mno-sse3 -mfpmath=sse -mstackrealign`).
+   - Automatically enabled on NetBSD i386 (`-march=pentium3 -msse -mno-sse2 -mno-sse3 -mstackrealign`).
    - Fixes `SurrealEngine/Precomp.h` so `USE_SSE2` is never enabled without SSE2, while keeping `USE_SSE1` enabled.
    - Disables `SurrealGPU` / Vulkan (`-DSURREAL_ENABLE_VULKAN=OFF`) by default so `glslang` / Vulkan SDK are not required on 32-bit vintage hardware.
 
