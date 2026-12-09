@@ -13,6 +13,9 @@
 #include <EGL/eglext.h>
 #endif
 #ifdef HAVE_GLX
+#ifndef GLX_GLXEXT_PROTOTYPES
+#define GLX_GLXEXT_PROTOTYPES 1
+#endif
 #include <GL/glx.h>
 #endif
 #include <map>

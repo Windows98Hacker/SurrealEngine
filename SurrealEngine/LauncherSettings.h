@@ -53,7 +53,11 @@ public:
 
 	struct
 	{
-#if defined(__NetBSD__) || !defined(SURREAL_ENABLE_VULKAN)
+#if defined(__NetBSD__)
+		RenderDeviceType Type = RenderDeviceType::Software;
+		bool UseVSync = true;
+		AntialiasMode Antialias = AntialiasMode::Off;
+#elif !defined(SURREAL_ENABLE_VULKAN)
 		RenderDeviceType Type = RenderDeviceType::OpenGL1;
 		bool UseVSync = true;
 		AntialiasMode Antialias = AntialiasMode::Off;

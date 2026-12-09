@@ -4,7 +4,9 @@
 #include <surrealwidgets/core/image.h>
 #include <stdexcept>
 #include <vector>
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <cstring>
@@ -71,6 +73,7 @@ X11DisplayWindow::X11DisplayWindow(DisplayWindowHost* windowHost, WidgetType win
 	attributes.override_redirect = (windowType == WidgetType::Popup) ? True : False;
 	attributes.save_under = (windowType == WidgetType::Popup) ? True : False;
 	attributes.colormap = colormap;
+	attributes.border_pixel = 0;
 	attributes.event_mask =
 		KeyPressMask | KeyReleaseMask | 
 		EnterWindowMask | LeaveWindowMask | KeymapStateMask |
@@ -81,7 +84,7 @@ X11DisplayWindow::X11DisplayWindow(DisplayWindowHost* windowHost, WidgetType win
 		attributes.event_mask |= ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
 	}
 		
-	unsigned long mask = CWBackingStore | CWSaveUnder | CWEventMask | CWOverrideRedirect | CWColormap;
+	unsigned long mask = CWBackingStore | CWSaveUnder | CWEventMask | CWOverrideRedirect | CWColormap | CWBorderPixel;
 
 	window = XCreateWindow(display, XRootWindow(display, screen), 0, 0, 100, 100, 0, depth, InputOutput, visual, mask, &attributes);
 	connection->windows[window] = this;

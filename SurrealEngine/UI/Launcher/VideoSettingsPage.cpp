@@ -254,7 +254,12 @@ void VideoSettingsPage::Save()
 
 void VideoSettingsPage::OnResetButtonClicked()
 {
-#ifdef SURREAL_ENABLE_VULKAN
+#if defined(__NetBSD__)
+	#ifdef SURREAL_ENABLE_VULKAN
+	Vulkan->SetChecked(false);
+	#endif
+	OpenGL1->SetChecked(false);
+#elif defined(SURREAL_ENABLE_VULKAN)
 	Vulkan->SetChecked(true);
 	OpenGL1->SetChecked(false);
 #else
@@ -269,7 +274,11 @@ void VideoSettingsPage::OnResetButtonClicked()
 	OpenGL->SetChecked(false);
 #endif
 #endif
+#if defined(__NetBSD__)
+	Software->SetChecked(true);
+#else
 	Software->SetChecked(false);
+#endif
 	UseVSync->SetChecked(true);
 	AntialiasModes->SetSelectedItem(0);
 	LightModes->SetSelectedItem(0);

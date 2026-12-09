@@ -18,8 +18,11 @@
 #include <image.h>
 #include <Path.h>
 #endif
-#ifndef PATH_MAX
+#if !defined(PATH_MAX) && defined(__linux__)
 #include <linux/limits.h>
+#endif
+#ifndef PATH_MAX
+#define PATH_MAX 1024
 #endif
 #include <fnmatch.h>
 #ifdef __APPLE__

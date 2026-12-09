@@ -35,7 +35,7 @@ struct InitDbgHelp
 	bool bHasSymbols;
 };
 
-#elif defined __linux__ || defined __APPLE__ || defined __OpenBSD__
+#elif defined __linux__ || defined __APPLE__ || defined __OpenBSD__ || (defined(__NetBSD__) && defined(HAVE_EXECINFO))
 
 #include <execinfo.h>
 #include <cxxabi.h>
@@ -43,9 +43,13 @@ struct InitDbgHelp
 #include <cstdlib>
 #include <memory>
 
+#elif defined(__NetBSD__)
+
+// Optional execinfo not detected; CaptureStackFrames returns 0 cleanly.
+
 #else
 
-#warning "Exception.cpp: Unsupported Target. Exception::CaptureStackFrames() won\'t print any info on this platform."
+#warning "Exception.cpp: Unsupported Target. Exception::CaptureStackFrames() will not print any info on this platform."
 
 #endif
 
@@ -131,7 +135,7 @@ int Exception::CaptureStackFrames(std::ostringstream& sstream, int maxframes)
 
 
 /////////////////////////////////////////////////////////////////////
-#elif defined __linux__ || defined __OpenBSD__ || defined __APPLE__
+#elif defined __linux__ || defined __OpenBSD__ || defined __APPLE__ || (defined(__NetBSD__) && defined(HAVE_EXECINFO))
 
 	if (maxframes <= 0)
 		return 0;
