@@ -26,10 +26,16 @@ private:
 	TextLabel* RenderDeviceLabel = nullptr;
 
 	RadioGroup RenderDeviceGroup;
+#ifdef SURREAL_ENABLE_VULKAN
 	RadioButtonLabel* Vulkan = nullptr;
+#endif
+#ifdef SURREAL_ENABLE_GL3
 #ifndef __APPLE__
 	RadioButtonLabel* OpenGL = nullptr;
 #endif
+#endif
+	RadioButtonLabel* OpenGL1 = nullptr;
+	RadioButtonLabel* Software = nullptr;
 
 #ifdef WIN32
 	RadioButtonLabel* D3D11 = nullptr;

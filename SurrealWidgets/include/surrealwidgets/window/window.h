@@ -271,6 +271,7 @@ enum class RenderAPI
 	Bitmap,
 	Vulkan,
 	OpenGL,
+	OpenGL1,
 	D3D11,
 	D3D12,
 	Metal

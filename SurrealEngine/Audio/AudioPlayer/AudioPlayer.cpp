@@ -21,6 +21,15 @@ std::unique_ptr<AudioPlayer> AudioPlayer::Create(std::unique_ptr<AudioSource> so
 	throw std::runtime_error("Apple backend does not have AudioPlayer");
 }
 
+#elif defined(__NetBSD__)
+
+#include "NetBSDAudioPlayer.h"
+
+std::unique_ptr<AudioPlayer> AudioPlayer::Create(std::unique_ptr<AudioSource> source)
+{
+	return std::make_unique<NetBSDAudioPlayer>(std::move(source));
+}
+
 #else
 
 #include "AlsaAudioPlayer.h"

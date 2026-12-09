@@ -30,6 +30,10 @@ LauncherSettings::LauncherSettings()
 			RenderDevice.Type = RenderDeviceType::D3D12;
 		else if (rendevtype == "OpenGL")
 			RenderDevice.Type = RenderDeviceType::OpenGL;
+		else if (rendevtype == "OpenGL1")
+			RenderDevice.Type = RenderDeviceType::OpenGL1;
+		else if (rendevtype == "Software")
+			RenderDevice.Type = RenderDeviceType::Software;
 
 		std::string rendevaa = settings["RenderDevice"]["Antialias"].to_string();
 		if (rendevaa == "Off")
@@ -112,6 +116,8 @@ void LauncherSettings::Save()
 	case RenderDeviceType::D3D11: rendev["Type"] = JsonValue::string("D3D11"); break;
 	case RenderDeviceType::D3D12: rendev["Type"] = JsonValue::string("D3D12"); break;
 	case RenderDeviceType::OpenGL: rendev["Type"] = JsonValue::string("OpenGL"); break;
+	case RenderDeviceType::OpenGL1: rendev["Type"] = JsonValue::string("OpenGL1"); break;
+	case RenderDeviceType::Software: rendev["Type"] = JsonValue::string("Software"); break;
 	}
 
 	switch (RenderDevice.Antialias)

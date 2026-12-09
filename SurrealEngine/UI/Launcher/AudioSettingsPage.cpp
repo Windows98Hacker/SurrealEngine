@@ -42,6 +42,8 @@ AudioSettingsPage::AudioSettingsPage(Widget* parent)
 	AudioPlayerDevice->SetText("Core Audio");
 #elif defined(__APPLE__)
 	AudioPlayerDevice->SetText("Audio Toolbox");
+#elif defined(__NetBSD__)
+	AudioPlayerDevice->SetText("NetBSD /dev/audio");
 #else
 	AudioPlayerDevice->SetText("ALSA");
 #endif

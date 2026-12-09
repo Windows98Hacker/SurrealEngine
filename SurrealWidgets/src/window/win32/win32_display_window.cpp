@@ -85,7 +85,7 @@ static double DelayLoadGetDpiScale(HWND hwnd)
 	}
 }
 
-Win32DisplayWindow::Win32DisplayWindow(DisplayWindowHost* windowHost, WidgetType type, Win32DisplayWindow* owner, RenderAPI renderAPI) : WindowHost(windowHost), PopupWindow(type == WidgetType::Popup)
+Win32DisplayWindow::Win32DisplayWindow(DisplayWindowHost* windowHost, WidgetType type, Win32DisplayWindow* owner, RenderAPI renderAPI) : WindowHost(windowHost), m_RenderAPI(renderAPI), PopupWindow(type == WidgetType::Popup)
 {
 	Windows.push_front(this);
 	WindowsIterator = Windows.begin();
@@ -1134,8 +1134,16 @@ void Win32DisplayWindow::CreateGLContext()
 	try
 	{
 		OpenGLCreationHelper helper(WindowHandle.hwnd, openglDC);
-		helper.set_pixel_format();
-		openglContext = helper.create_opengl3_context(0, 3, 2); // RenderDoc has 3.2 as minimum and honestly anything less is more trouble than its worth
+		if (m_RenderAPI == RenderAPI::OpenGL1)
+		{
+			helper.set_legacy_pixel_format();
+			openglContext = helper.create_legacy_context();
+		}
+		else
+		{
+			helper.set_pixel_format();
+			openglContext = helper.create_opengl3_context(0, 3, 2); // RenderDoc has 3.2 as minimum and honestly anything less is more trouble than its worth
+		}
 	}
 	catch (...)
 	{

@@ -5,7 +5,9 @@ enum class RenderDeviceType
 	Vulkan,
 	D3D11,
 	D3D12,
-	OpenGL
+	OpenGL,
+	OpenGL1,
+	Software
 };
 
 enum class AntialiasMode
@@ -51,9 +53,15 @@ public:
 
 	struct
 	{
+#if defined(__NetBSD__) || !defined(SURREAL_ENABLE_VULKAN)
+		RenderDeviceType Type = RenderDeviceType::OpenGL1;
+		bool UseVSync = true;
+		AntialiasMode Antialias = AntialiasMode::Off;
+#else
 		RenderDeviceType Type = RenderDeviceType::Vulkan;
 		bool UseVSync = true;
 		AntialiasMode Antialias = AntialiasMode::MSAA4x;
+#endif
 		LightMode Light = LightMode::Normal;
 		GammaMode Gamma = GammaMode::D3D9;
 		bool GammaCorrectScreenshots = false;
@@ -66,7 +74,11 @@ public:
 
 	struct
 	{
+#if defined(__NetBSD__) && !defined(HAVE_OPENAL)
+		AudioDeviceType Type = AudioDeviceType::AudioPlayer;
+#else
 		AudioDeviceType Type = AudioDeviceType::OpenAL;
+#endif
 		AudioOutputRate OutputRate = AudioOutputRate::OR_44100Hz;
 		bool UseFilter = true;
 		bool UseSurround = true;

@@ -2,8 +2,36 @@ cmake_minimum_required(VERSION 3.15)
 
 project(SurrealEngine)
 
+if(CMAKE_SYSTEM_NAME STREQUAL "NetBSD" AND CMAKE_SYSTEM_PROCESSOR MATCHES "i[3-6]86|x86")
+	set(_SURREAL_DEFAULT_P3 ON)
+else()
+	set(_SURREAL_DEFAULT_P3 OFF)
+endif()
+
+option(SURREAL_TARGET_PENTIUM3 "Target Intel Pentium III-M (i386, SSE1 only, no SSE2)" ${_SURREAL_DEFAULT_P3})
+if(SURREAL_TARGET_PENTIUM3)
+	option(SURREAL_ENABLE_VULKAN "Enable Vulkan RenderDevice (builds SurrealGPU/glslang)" OFF)
+else()
+	option(SURREAL_ENABLE_VULKAN "Enable Vulkan RenderDevice (builds SurrealGPU/glslang)" ON)
+endif()
+option(SURREAL_ENABLE_GL3 "Enable OpenGL 3.2 Core RenderDevice" ON)
+option(SURREAL_BUILD_TOOLS "Build SurrealEditor and SurrealDebugger" ON)
+option(SURREAL_BUILD_TESTS "Build port verification tests" OFF)
+
+if(SURREAL_TARGET_PENTIUM3)
+	if(MSVC)
+		if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+			add_compile_options(/arch:SSE)
+		endif()
+	else()
+		add_compile_options(-march=pentium3 -msse -mno-sse2 -mno-sse3 -mfpmath=sse -mstackrealign)
+	endif()
+endif()
+
 add_subdirectory(Thirdparty/openmpt)
-add_subdirectory(SurrealGPU)
+if(SURREAL_ENABLE_VULKAN)
+	add_subdirectory(SurrealGPU)
+endif()
 add_subdirectory(SurrealWidgets)
 
 if (WIN32 OR APPLE)
@@ -174,8 +202,6 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Audio/AudioPlayer/AudioPlayer.h
 	SurrealEngine/Audio/AudioPlayer/WindowsAudioPlayer.cpp
 	SurrealEngine/Audio/AudioPlayer/WindowsAudioPlayer.h
-	SurrealEngine/Audio/AudioPlayer/AlsaAudioPlayer.cpp
-	SurrealEngine/Audio/AudioPlayer/AlsaAudioPlayer.h
 	SurrealEngine/Audio/AudioPlayer/AudioMixer.cpp
 	SurrealEngine/Audio/AudioPlayer/AudioMixer.h
 	SurrealEngine/Audio/AudioPlayer/AudioMixerImpl.cpp
@@ -185,11 +211,6 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Audio/AudioPlayer/AudioSound.cpp
 	SurrealEngine/Audio/AudioPlayer/AudioSound.h
 	SurrealEngine/Audio/AudioPlayer/ActiveSound.h
-	SurrealEngine/Audio/OpenAL/OpenALAudioDevice.cpp
-	SurrealEngine/Audio/OpenAL/OpenALAudioDevice.h
-	SurrealEngine/Audio/OpenAL/ALSoundSource.cpp
-	SurrealEngine/Audio/OpenAL/ALSoundSource.h
-	SurrealEngine/Audio/OpenAL/RingQueue.h
 	SurrealEngine/Video/VideoPlayer.cpp
 	SurrealEngine/Video/VideoPlayer.h
 	SurrealEngine/Video/AVIFileReader.h
@@ -324,47 +345,18 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Native/NWindow.h
 	SurrealEngine/RenderDevice/RenderDevice.cpp
 	SurrealEngine/RenderDevice/RenderDevice.h
-	SurrealEngine/RenderDevice/Vulkan/BufferManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/BufferManager.h
-	SurrealEngine/RenderDevice/Vulkan/CachedTexture.h
-	SurrealEngine/RenderDevice/Vulkan/CommandBufferManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/CommandBufferManager.h
-	SurrealEngine/RenderDevice/Vulkan/DescriptorSetManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/DescriptorSetManager.h
-	SurrealEngine/RenderDevice/Vulkan/FileResource.cpp
-	SurrealEngine/RenderDevice/Vulkan/FileResource.h
-	SurrealEngine/RenderDevice/Vulkan/FramebufferManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/FramebufferManager.h
-	SurrealEngine/RenderDevice/Vulkan/RenderPassManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/RenderPassManager.h
-	SurrealEngine/RenderDevice/Vulkan/SamplerManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/SamplerManager.h
-	SurrealEngine/RenderDevice/Vulkan/SceneTextures.cpp
-	SurrealEngine/RenderDevice/Vulkan/SceneTextures.h
-	SurrealEngine/RenderDevice/Vulkan/ShaderManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/ShaderManager.h
-	SurrealEngine/RenderDevice/Vulkan/TextureManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/TextureManager.h
-	SurrealEngine/RenderDevice/Vulkan/TextureUploader.cpp
-	SurrealEngine/RenderDevice/Vulkan/TextureUploader.h
-	SurrealEngine/RenderDevice/Vulkan/UploadManager.cpp
-	SurrealEngine/RenderDevice/Vulkan/UploadManager.h
-	SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.cpp
-	SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.h
-	SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.cpp
-	SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.h
-	SurrealEngine/RenderDevice/OpenGL/GLFileResource.cpp
-	SurrealEngine/RenderDevice/OpenGL/GLFileResource.h
-	SurrealEngine/RenderDevice/OpenGL/GLHandles.h
-	SurrealEngine/RenderDevice/OpenGL/GLTextureManager.cpp
-	SurrealEngine/RenderDevice/OpenGL/GLTextureManager.h
-	SurrealEngine/RenderDevice/OpenGL/GLTextureUploader.cpp
-	SurrealEngine/RenderDevice/OpenGL/GLTextureUploader.h
-	SurrealEngine/RenderDevice/OpenGL/GLUploadManager.cpp
-	SurrealEngine/RenderDevice/OpenGL/GLUploadManager.h
-	SurrealEngine/RenderDevice/OpenGL/GLCachedTexture.h
-	SurrealEngine/RenderDevice/OpenGL/gl_load/gl_load.c
-	SurrealEngine/RenderDevice/OpenGL/gl_load/gl_load.h
+	SurrealEngine/RenderDevice/OpenGL1/GL1Loader.cpp
+	SurrealEngine/RenderDevice/OpenGL1/GL1Loader.h
+	SurrealEngine/RenderDevice/OpenGL1/GL1TextureManager.cpp
+	SurrealEngine/RenderDevice/OpenGL1/GL1TextureManager.h
+	SurrealEngine/RenderDevice/OpenGL1/GL1RenderDevice.cpp
+	SurrealEngine/RenderDevice/OpenGL1/GL1RenderDevice.h
+	SurrealEngine/RenderDevice/Software/SoftTextureCache.cpp
+	SurrealEngine/RenderDevice/Software/SoftTextureCache.h
+	SurrealEngine/RenderDevice/Software/SoftRasterizer.cpp
+	SurrealEngine/RenderDevice/Software/SoftRasterizer.h
+	SurrealEngine/RenderDevice/Software/SoftRenderDevice.cpp
+	SurrealEngine/RenderDevice/Software/SoftRenderDevice.h
 	SurrealEngine/Package/Package.cpp
 	SurrealEngine/Package/Package.h
 	SurrealEngine/Package/PackageManager.cpp
@@ -907,6 +899,61 @@ set(SURREALCOMMON_SOURCES
 	SurrealEngine/Compiler/Typesystem/ValueType.h
 )
 
+set(SURREALCOMMON_VULKAN_SOURCES
+	SurrealEngine/RenderDevice/Vulkan/BufferManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/BufferManager.h
+	SurrealEngine/RenderDevice/Vulkan/CachedTexture.h
+	SurrealEngine/RenderDevice/Vulkan/CommandBufferManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/CommandBufferManager.h
+	SurrealEngine/RenderDevice/Vulkan/DescriptorSetManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/DescriptorSetManager.h
+	SurrealEngine/RenderDevice/Vulkan/FileResource.cpp
+	SurrealEngine/RenderDevice/Vulkan/FileResource.h
+	SurrealEngine/RenderDevice/Vulkan/FramebufferManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/FramebufferManager.h
+	SurrealEngine/RenderDevice/Vulkan/RenderPassManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/RenderPassManager.h
+	SurrealEngine/RenderDevice/Vulkan/SamplerManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/SamplerManager.h
+	SurrealEngine/RenderDevice/Vulkan/SceneTextures.cpp
+	SurrealEngine/RenderDevice/Vulkan/SceneTextures.h
+	SurrealEngine/RenderDevice/Vulkan/ShaderManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/ShaderManager.h
+	SurrealEngine/RenderDevice/Vulkan/TextureManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/TextureManager.h
+	SurrealEngine/RenderDevice/Vulkan/TextureUploader.cpp
+	SurrealEngine/RenderDevice/Vulkan/TextureUploader.h
+	SurrealEngine/RenderDevice/Vulkan/UploadManager.cpp
+	SurrealEngine/RenderDevice/Vulkan/UploadManager.h
+	SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.cpp
+	SurrealEngine/RenderDevice/Vulkan/VulkanRenderDevice.h
+)
+
+set(SURREALCOMMON_GL3_SOURCES
+	SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.cpp
+	SurrealEngine/RenderDevice/OpenGL/GLRenderDevice.h
+	SurrealEngine/RenderDevice/OpenGL/GLFileResource.cpp
+	SurrealEngine/RenderDevice/OpenGL/GLFileResource.h
+	SurrealEngine/RenderDevice/OpenGL/GLHandles.h
+	SurrealEngine/RenderDevice/OpenGL/GLTextureManager.cpp
+	SurrealEngine/RenderDevice/OpenGL/GLTextureManager.h
+	SurrealEngine/RenderDevice/OpenGL/GLTextureUploader.cpp
+	SurrealEngine/RenderDevice/OpenGL/GLTextureUploader.h
+	SurrealEngine/RenderDevice/OpenGL/GLUploadManager.cpp
+	SurrealEngine/RenderDevice/OpenGL/GLUploadManager.h
+	SurrealEngine/RenderDevice/OpenGL/GLCachedTexture.h
+	SurrealEngine/RenderDevice/OpenGL/gl_load/gl_load.c
+	SurrealEngine/RenderDevice/OpenGL/gl_load/gl_load.h
+)
+
+set(SURREALCOMMON_OPENAL_SOURCES
+	SurrealEngine/Audio/OpenAL/OpenALAudioDevice.cpp
+	SurrealEngine/Audio/OpenAL/OpenALAudioDevice.h
+	SurrealEngine/Audio/OpenAL/ALSoundSource.cpp
+	SurrealEngine/Audio/OpenAL/ALSoundSource.h
+	SurrealEngine/Audio/OpenAL/RingQueue.h
+)
+
 set(SURREALCOMMON_WIN32_SOURCES
 	SurrealEngine/SurrealEngine.natvis
 	SurrealEngine/Utils/ComPtr.h
@@ -963,16 +1010,27 @@ set(THIRDPARTY_UNIX_SOURCES
 )
 
 set(SURREALCOMMON_LIBS
-	surrealgpu
 	surrealwidgets
 	SurrealVideo
 	openmpt
 )
 
+if(SURREAL_ENABLE_VULKAN)
+	list(APPEND SURREALCOMMON_SOURCES ${SURREALCOMMON_VULKAN_SOURCES})
+	list(APPEND SURREALCOMMON_LIBS surrealgpu)
+	add_definitions(-DSURREAL_ENABLE_VULKAN)
+endif()
+
+if(SURREAL_ENABLE_GL3)
+	list(APPEND SURREALCOMMON_SOURCES ${SURREALCOMMON_GL3_SOURCES})
+	add_definitions(-DSURREAL_ENABLE_GL3)
+endif()
+
 set(SURREALCOMMON_WIN32_LIBS
 	OpenAL
 	DbgHelp
 	Shlwapi
+	opengl32
 )
 
 set(SURREALCOMMON_UNIX_LIBS
@@ -1122,7 +1180,10 @@ source_group("Thirdparty\\dumb\\include\\internal" REGULAR_EXPRESSION "${CMAKE_C
 source_group("Thirdparty\\miniz" REGULAR_EXPRESSION "${CMAKE_CURRENT_SOURCE_DIR}/Thirdparty/miniz/.+")
 source_group("Thirdparty\\kissfft" REGULAR_EXPRESSION "${CMAKE_CURRENT_SOURCE_DIR}/Thirdparty/kissfft/.+")
 
-include_directories(SurrealEngine SurrealWidgets/include Thirdparty SurrealGPU/include Thirdparty/openmpt Thirdparty/openal-soft/include Thirdparty/miniz)
+include_directories(SurrealEngine SurrealWidgets/include Thirdparty Thirdparty/openmpt Thirdparty/openal-soft/include Thirdparty/miniz)
+if(SURREAL_ENABLE_VULKAN)
+	include_directories(SurrealGPU/include)
+endif()
 
 if(NOT APPLE AND SDL2_FOUND)
 	include_directories(SurrealEngine ${SDL2_INCLUDE_DIRS})
@@ -1132,30 +1193,64 @@ if(NOT APPLE AND SDL2_FOUND)
 endif()
 
 if(WIN32)
-	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES} ${SURREALCOMMON_WIN32_SOURCES})
+	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES} ${SURREALCOMMON_WIN32_SOURCES} ${SURREALCOMMON_OPENAL_SOURCES})
 	set(SURREALENGINE_SOURCES ${SURREALENGINE_SOURCES} Win32Resources/SurrealEngine.rc Win32Resources/SurrealEngine.manifest)
 	set(SURREALEDITOR_SOURCES ${SURREALEDITOR_SOURCES} Win32Resources/SurrealEngine.rc Win32Resources/SurrealEngine.manifest)
 	set(SURREALDEBUGGER_SOURCES ${SURREALDEBUGGER_SOURCES} Win32Resources/SurrealEngine.rc Win32Resources/SurrealEngine.manifest)
 	set(SURREALCOMMON_LIBS ${SURREALCOMMON_LIBS} ${SURREALCOMMON_WIN32_LIBS})
 	set(THIRDPARTY_SOURCES ${THIRDPARTY_SOURCES} ${THIRDPARTY_WIN32_SOURCES})
-	add_definitions(-DUNICODE -D_UNICODE -D_CRT_SECURE_NO_WARNINGS)
+	add_definitions(-DUNICODE -D_UNICODE -D_CRT_SECURE_NO_WARNINGS -DHAVE_OPENAL)
 elseif(APPLE)
-	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES} ${SURREALCOMMON_UNIX_SOURCES})
+	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES} ${SURREALCOMMON_UNIX_SOURCES} ${SURREALCOMMON_OPENAL_SOURCES})
 	set(THIRDPARTY_SOURCES ${THIRDPARTY_SOURCES} ${THIRDPARTY_UNIX_SOURCES})
 	set(SURREALCOMMON_LIBS ${SURREALCOMMON_LIBS} ${CMAKE_DL_LIBS} OpenAL::OpenAL)
-	add_definitions(-DUNIX -D_UNIX)
+	add_definitions(-DUNIX -D_UNIX -DHAVE_OPENAL)
 	add_link_options(-pthread)
 elseif(HAIKU)
-	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES})
+	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES} ${SURREALCOMMON_OPENAL_SOURCES} SurrealEngine/Audio/AudioPlayer/AlsaAudioPlayer.cpp SurrealEngine/Audio/AudioPlayer/AlsaAudioPlayer.h)
 	set(SURREALCOMMON_LIBS ${SURREALCOMMON_LIBS} ${SURREALCOMMON_UNIX_LIBS} ${CMAKE_DL_LIBS} -lbe -lnetwork)
 	set(THIRDPARTY_SOURCES ${THIRDPARTY_SOURCES} ${THIRDPARTY_UNIX_SOURCES})
-	add_definitions(-DUNIX -D_UNIX)
+	add_definitions(-DUNIX -D_UNIX -DHAVE_OPENAL)
 	add_link_options(-pthread)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "NetBSD")
+	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES}
+		SurrealEngine/Audio/AudioPlayer/NetBSDAudioPlayer.cpp
+		SurrealEngine/Audio/AudioPlayer/NetBSDAudioPlayer.h
+	)
+	set(THIRDPARTY_SOURCES ${THIRDPARTY_SOURCES} ${THIRDPARTY_UNIX_SOURCES})
+	include_directories(/usr/X11R7/include /usr/pkg/include)
+	add_definitions(-DUNIX -D_UNIX)
+	add_link_options(-pthread -Wl,-R/usr/X11R7/lib -Wl,-R/usr/pkg/lib)
+
+	find_package(OpenAL QUIET)
+	if(NOT OpenAL_FOUND)
+		find_package(PkgConfig QUIET)
+		if(PkgConfig_FOUND)
+			pkg_check_modules(NETBSD_OPENAL openal)
+		endif()
+	endif()
+	if(OpenAL_FOUND)
+		list(APPEND SURREALCOMMON_SOURCES ${SURREALCOMMON_OPENAL_SOURCES})
+		list(APPEND SURREALCOMMON_LIBS ${OPENAL_LIBRARY})
+		include_directories(${OPENAL_INCLUDE_DIR})
+		add_definitions(-DHAVE_OPENAL)
+	elseif(NETBSD_OPENAL_FOUND)
+		list(APPEND SURREALCOMMON_SOURCES ${SURREALCOMMON_OPENAL_SOURCES})
+		list(APPEND SURREALCOMMON_LIBS ${NETBSD_OPENAL_LDFLAGS})
+		include_directories(${NETBSD_OPENAL_INCLUDE_DIRS})
+		add_definitions(-DHAVE_OPENAL)
+	endif()
+
+	find_library(NETBSD_GL_LIB GL PATHS /usr/X11R7/lib /usr/pkg/lib)
+	if(NETBSD_GL_LIB)
+		list(APPEND SURREALCOMMON_LIBS ${NETBSD_GL_LIB})
+	endif()
+	list(APPEND SURREALCOMMON_LIBS ${CMAKE_DL_LIBS})
 else()
-	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES})
+	set(SURREALCOMMON_SOURCES ${SURREALCOMMON_SOURCES} ${SURREALCOMMON_OPENAL_SOURCES} SurrealEngine/Audio/AudioPlayer/AlsaAudioPlayer.cpp SurrealEngine/Audio/AudioPlayer/AlsaAudioPlayer.h)
 	set(SURREALCOMMON_LIBS ${SURREALCOMMON_LIBS} ${SURREALCOMMON_UNIX_LIBS} ${CMAKE_DL_LIBS} -lasound)
 	set(THIRDPARTY_SOURCES ${THIRDPARTY_SOURCES} ${THIRDPARTY_UNIX_SOURCES})
-	add_definitions(-DUNIX -D_UNIX)
+	add_definitions(-DUNIX -D_UNIX -DHAVE_OPENAL)
 	add_link_options(-pthread)
 endif()
 
@@ -1181,13 +1276,24 @@ add_executable(SurrealEngine WIN32 MACOSX_BUNDLE ${SURREALENGINE_SOURCES})
 target_link_libraries(SurrealEngine SurrealCommon ${SURREALCOMMON_LIBS})
 set_target_properties(SurrealEngine PROPERTIES CXX_STANDARD 20)
 
-add_executable(SurrealEditor WIN32 MACOSX_BUNDLE ${SURREALEDITOR_SOURCES})
-target_link_libraries(SurrealEditor SurrealCommon ${SURREALCOMMON_LIBS})
-set_target_properties(SurrealEditor PROPERTIES CXX_STANDARD 20)
+if(SURREAL_BUILD_TOOLS)
+	add_executable(SurrealEditor WIN32 MACOSX_BUNDLE ${SURREALEDITOR_SOURCES})
+	target_link_libraries(SurrealEditor SurrealCommon ${SURREALCOMMON_LIBS})
+	set_target_properties(SurrealEditor PROPERTIES CXX_STANDARD 20)
 
-add_executable(SurrealDebugger ${SURREALDEBUGGER_SOURCES})
-target_link_libraries(SurrealDebugger SurrealCommon ${SURREALCOMMON_LIBS})
-set_target_properties(SurrealDebugger PROPERTIES CXX_STANDARD 20)
+	add_executable(SurrealDebugger ${SURREALDEBUGGER_SOURCES})
+	target_link_libraries(SurrealDebugger SurrealCommon ${SURREALCOMMON_LIBS})
+	set_target_properties(SurrealDebugger PROPERTIES CXX_STANDARD 20)
+endif()
+
+if(SURREAL_BUILD_TESTS)
+	add_executable(PortVerificationTest Tests/PortVerificationTest.cpp)
+	target_link_libraries(PortVerificationTest SurrealCommon ${SURREALCOMMON_LIBS})
+	set_target_properties(PortVerificationTest PROPERTIES CXX_STANDARD 20)
+	if(SURREAL_TARGET_PENTIUM3)
+		target_compile_definitions(PortVerificationTest PRIVATE SURREAL_EXPECT_P3_NO_SSE2)
+	endif()
+endif()
 
 function( create_zip_source_groups FOLDER_NAME ZIP_DIR )
 	file(GLOB ZIP_SRCS ${ZIP_DIR}/*)
@@ -1256,7 +1362,9 @@ endif()
 add_zip(SurrealEngine.pk3 ${CMAKE_CURRENT_SOURCE_DIR}/Resources)
 
 add_dependencies(SurrealEngine Resources)
-add_dependencies(SurrealEditor Resources)
+if(SURREAL_BUILD_TOOLS)
+	add_dependencies(SurrealEditor Resources)
+endif()
 
 if(WIN32)
 	add_custom_command(TARGET SurrealEngine POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:OpenAL::OpenAL>" $<TARGET_FILE_DIR:SurrealEngine>)
@@ -1268,7 +1376,11 @@ if(APPLE)
 		MACOSX_BUNDLE_BUNDLE_NAME "SurrealEngine"
 	)
 
-	foreach(bundle_target SurrealEngine SurrealEditor)
+	set(_APPLE_BUNDLE_TARGETS SurrealEngine)
+	if(SURREAL_BUILD_TOOLS)
+		list(APPEND _APPLE_BUNDLE_TARGETS SurrealEditor)
+	endif()
+	foreach(bundle_target ${_APPLE_BUNDLE_TARGETS})
 		set_property(TARGET ${bundle_target} APPEND PROPERTY BUILD_RPATH "@executable_path/../Frameworks")
 		set_property(TARGET ${bundle_target} APPEND PROPERTY INSTALL_RPATH "@executable_path/../Frameworks")
 		add_custom_command(TARGET ${bundle_target} POST_BUILD
@@ -1293,10 +1405,14 @@ endif()
 if(MSVC)
 	# Create stripped PDBs for nightly builds
 	set_target_properties(SurrealEngine PROPERTIES LINK_FLAGS_RELWITHDEBINFO /PDBSTRIPPED:${CMAKE_CURRENT_BINARY_DIR}/RelWithDebInfo/SurrealEngine-stripped.pdb)
-	set_target_properties(SurrealEditor PROPERTIES LINK_FLAGS_RELWITHDEBINFO /PDBSTRIPPED:${CMAKE_CURRENT_BINARY_DIR}/RelWithDebInfo/SurrealEditor-stripped.pdb)
-	set_target_properties(SurrealDebugger PROPERTIES LINK_FLAGS_RELWITHDEBINFO /PDBSTRIPPED:${CMAKE_CURRENT_BINARY_DIR}/RelWithDebInfo/SurrealDebugger-stripped.pdb)
+	if(SURREAL_BUILD_TOOLS)
+		set_target_properties(SurrealEditor PROPERTIES LINK_FLAGS_RELWITHDEBINFO /PDBSTRIPPED:${CMAKE_CURRENT_BINARY_DIR}/RelWithDebInfo/SurrealEditor-stripped.pdb)
+		set_target_properties(SurrealDebugger PROPERTIES LINK_FLAGS_RELWITHDEBINFO /PDBSTRIPPED:${CMAKE_CURRENT_BINARY_DIR}/RelWithDebInfo/SurrealDebugger-stripped.pdb)
+	endif()
 endif()
 
 install(TARGETS SurrealEngine RUNTIME DESTINATION bin BUNDLE DESTINATION app)
-install(TARGETS SurrealEditor RUNTIME DESTINATION bin BUNDLE DESTINATION app)
-install(TARGETS SurrealDebugger RUNTIME DESTINATION bin)
+if(SURREAL_BUILD_TOOLS)
+	install(TARGETS SurrealEditor RUNTIME DESTINATION bin BUNDLE DESTINATION app)
+	install(TARGETS SurrealDebugger RUNTIME DESTINATION bin)
+endif()

@@ -3,9 +3,12 @@
 #include "GameWindow.h"
 #include "LauncherSettings.h"
 #include "RenderDevice/RenderDevice.h"
+#include "Utils/Logger.h"
+#ifdef SURREAL_ENABLE_VULKAN
 #include <surrealgpu/vulkansurface.h>
 #include <surrealgpu/vulkancompatibledevice.h>
 #include <surrealgpu/vulkanbuilders.h>
+#endif
 
 GameWindow::GameWindow(GameWindowHost* windowHost, RenderAPI renderAPI) : Widget(nullptr, WidgetType::Window, renderAPI), windowHost(windowHost)
 {
@@ -158,10 +161,28 @@ std::unique_ptr<GameWindow> GameWindow::Create(GameWindowHost* windowHost)
 	switch (LauncherSettings::Get().RenderDevice.Type)
 	{
 	default:
+#ifdef SURREAL_ENABLE_VULKAN
 	case RenderDeviceType::Vulkan: api = RenderAPI::Vulkan; break;
+#else
+	case RenderDeviceType::Vulkan: api = RenderAPI::OpenGL1; break;
+#endif
 	case RenderDeviceType::D3D11: api = RenderAPI::D3D11; break;
 	case RenderDeviceType::D3D12: api = RenderAPI::D3D12; break;
 	case RenderDeviceType::OpenGL: api = RenderAPI::OpenGL; break;
+	case RenderDeviceType::OpenGL1: api = RenderAPI::OpenGL1; break;
+	case RenderDeviceType::Software: api = RenderAPI::Bitmap; break;
+	}
+	if (api == RenderAPI::OpenGL1)
+	{
+		try
+		{
+			return std::make_unique<GameWindow>(windowHost, api);
+		}
+		catch (const std::exception& e)
+		{
+			LogMessage(std::string("OpenGL 1.2 init failed (") + e.what() + "), falling back to CPU Software renderer");
+			return std::make_unique<GameWindow>(windowHost, RenderAPI::Bitmap);
+		}
 	}
 	return std::make_unique<GameWindow>(windowHost, api);
 }

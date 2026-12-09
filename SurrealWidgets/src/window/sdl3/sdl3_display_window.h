@@ -101,6 +101,7 @@ public:
 	static Uint32 ExecTimer(void* id, SDL_TimerID timerID, Uint32 interval);
 
 	DisplayWindowHost* WindowHost = nullptr;
+	RenderAPI m_RenderAPI = RenderAPI::Unspecified;
 	SDLNativeHandle Handle;
 	SDL_Renderer* RendererHandle = nullptr;
 	SDL_Texture* BackBufferTexture = nullptr;

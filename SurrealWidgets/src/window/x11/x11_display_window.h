@@ -8,8 +8,13 @@
 #include <X11/keysymdef.h>
 #include <X11/XKBlib.h>
 #include <X11/extensions/XInput2.h>
+#ifdef HAVE_EGL
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#endif
+#ifdef HAVE_GLX
+#include <GL/glx.h>
+#endif
 #include <map>
 
 class X11DisplayWindow : public DisplayWindow
@@ -104,12 +109,14 @@ private:
 
 	DisplayWindowHost* windowHost = nullptr;
 	X11DisplayWindow* owner = nullptr;
+	RenderAPI m_RenderAPI = RenderAPI::Unspecified;
 	Display* display = nullptr;
 	Window window = {};
 	int screen = 0;
 	int depth = 0;
 	Visual* visual = nullptr;
 	Colormap colormap = {};
+	bool ownColormap = false;
 	XIC xic = nullptr;
 	StandardCursor cursor = {};
 	bool isCursorEnabled = true;
@@ -142,13 +149,21 @@ private:
 		void* pixels = nullptr;
 		int width = 0;
 		int height = 0;
+		int bytesPerPixel = 4;
 	} backbuffer;
 
 	bool needsUpdate = false;
 
+#ifdef HAVE_EGL
 	EGLDisplay m_EGLDisplay = nullptr;
 	EGLContext m_EGLContext = nullptr;
 	EGLSurface m_EGLSurface = nullptr;
+#endif
+#ifdef HAVE_GLX
+	GLXContext m_GLXContext = nullptr;
+	XVisualInfo* m_GLXVisualInfo = nullptr;
+#endif
+	bool m_UseGLX = false;
 
 	int minWindowWidth = 0;
 	int minWindowHeight = 0;

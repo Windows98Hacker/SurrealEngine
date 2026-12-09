@@ -192,6 +192,9 @@ public:
 	void SwapGLBuffers() { Window()->DispWindow->SwapGLBuffers(); }
 	DisplayWindow::GLFuncPtr GetGLProcAddress(const char* name) { return Window()->DispWindow->GetGLProcAddress(name); }
 
+	// Software bitmap presentation:
+	void PresentBitmap(int width, int height, const uint32_t* pixels) { Window()->DispWindow->PresentBitmap(width, height, pixels); }
+
 protected:
 	virtual void OnPaintFrame(Canvas* canvas);
 	virtual void OnPaint(Canvas* canvas) { }

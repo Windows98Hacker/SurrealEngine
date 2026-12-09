@@ -78,6 +78,29 @@ void OpenGLCreationHelper::set_pixel_format()
 	SetPixelFormat(hdc, pixelformat, &pfd);
 }
 
+void OpenGLCreationHelper::set_legacy_pixel_format()
+{
+	PIXELFORMATDESCRIPTOR pfd = {};
+	pfd.nSize = sizeof(PIXELFORMATDESCRIPTOR);
+	pfd.nVersion = 1;
+	pfd.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+	pfd.iPixelType = PFD_TYPE_RGBA;
+	pfd.cColorBits = 24;
+	pfd.cRedBits = 8;
+	pfd.cGreenBits = 8;
+	pfd.cBlueBits = 8;
+	pfd.cDepthBits = 24;
+	pfd.cStencilBits = 8;
+
+	int pixelformat = ChoosePixelFormat(hdc, &pfd);
+	SetPixelFormat(hdc, pixelformat, &pfd);
+}
+
+HGLRC OpenGLCreationHelper::create_legacy_context()
+{
+	return wglCreateContext(hdc);
+}
+
 HGLRC OpenGLCreationHelper::create_opengl3_context(HGLRC share_context, int major_version, int minor_version)
 {
 	set_active();

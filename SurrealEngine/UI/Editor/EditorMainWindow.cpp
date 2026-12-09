@@ -9,8 +9,10 @@
 #include "Packages/Engine/Resources/Level/ULevel.h"
 #include "Utils/File.h"
 #include "RenderDevice/RenderDevice.h"
+#ifdef SURREAL_ENABLE_VULKAN
 #include <surrealgpu/vulkansurface.h>
 #include <surrealgpu/vulkanbuilders.h>
+#endif
 #include <surrealwidgets/widgets/menubar/menubar.h>
 #include <surrealwidgets/widgets/toolbar/toolbar.h>
 

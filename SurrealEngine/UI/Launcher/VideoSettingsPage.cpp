@@ -16,14 +16,20 @@ VideoSettingsPage::VideoSettingsPage(Widget* parent)
 	: Widget(parent)
 {
 	RenderDeviceLabel = new TextLabel(this);
+#ifdef SURREAL_ENABLE_VULKAN
 	Vulkan = new RadioButtonLabel(&RenderDeviceGroup, this);
+#endif
 #ifdef WIN32
 	D3D11 = new RadioButtonLabel(&RenderDeviceGroup, this);
 	//D3D12 = new RadioButtonLabel(&RenderDeviceGroup, this);
 #endif
+#ifdef SURREAL_ENABLE_GL3
 #ifndef __APPLE__
 	OpenGL = new RadioButtonLabel(&RenderDeviceGroup, this);
 #endif
+#endif
+	OpenGL1 = new RadioButtonLabel(&RenderDeviceGroup, this);
+	Software = new RadioButtonLabel(&RenderDeviceGroup, this);
 
 	AdvancedLabel = new TextLabel(this);
 	UseVSync = new CheckboxLabel(this);
@@ -44,14 +50,20 @@ VideoSettingsPage::VideoSettingsPage(Widget* parent)
 	ResetButton = new PushButton(this);
 
 	RenderDeviceLabel->SetText("Render device:");
+#ifdef SURREAL_ENABLE_VULKAN
 	Vulkan->SetText("Vulkan");
+#endif
 #ifdef WIN32
 	D3D11->SetText("Direct3D 11");
 	//D3D12->SetText("Direct3D 12");
 #endif
+#ifdef SURREAL_ENABLE_GL3
 #ifndef __APPLE__
 	OpenGL->SetText("OpenGL");
 #endif
+#endif
+	OpenGL1->SetText("OpenGL 1.2 (SuperSavage)");
+	Software->SetText("Software (CPU / P3)");
 	AdvancedLabel->SetText("Render settings:");
 	UseVSync->SetText("Use vertical sync");
 	AntialiasModesLabel->SetText("Anti aliasing");
@@ -80,14 +92,20 @@ VideoSettingsPage::VideoSettingsPage(Widget* parent)
 	LightModes->AddItem("Brighter actors");
 
 	auto& settings = LauncherSettings::Get();
+#ifdef SURREAL_ENABLE_VULKAN
 	Vulkan->SetChecked(settings.RenderDevice.Type == RenderDeviceType::Vulkan);
+#endif
 #ifdef WIN32
 	D3D11->SetChecked(settings.RenderDevice.Type == RenderDeviceType::D3D11);
 	//D3D12->SetChecked(settings.RenderDevice.Type == RenderDeviceType::D3D12);
 #endif
+#ifdef SURREAL_ENABLE_GL3
 #ifndef __APPLE__
 	OpenGL->SetChecked(settings.RenderDevice.Type == RenderDeviceType::OpenGL);
 #endif
+#endif
+	OpenGL1->SetChecked(settings.RenderDevice.Type == RenderDeviceType::OpenGL1);
+	Software->SetChecked(settings.RenderDevice.Type == RenderDeviceType::Software);
 	UseVSync->SetChecked(settings.RenderDevice.UseVSync);
 	AntialiasModes->SetSelectedItem((int)settings.RenderDevice.Antialias);
 	LightModes->SetSelectedItem((int)settings.RenderDevice.Light);
@@ -103,14 +121,20 @@ VideoSettingsPage::VideoSettingsPage(Widget* parent)
 
 	auto renderDeviceLayout = new HBoxLayout();
 
+#ifdef SURREAL_ENABLE_VULKAN
 	renderDeviceLayout->AddWidget(Vulkan);
+#endif
 #ifdef WIN32
 	renderDeviceLayout->AddWidget(D3D11);
 	// renderDeviceLayout->AddWidget(D3D12);
 #endif
+#ifdef SURREAL_ENABLE_GL3
 #ifndef __APPLE__
 	renderDeviceLayout->AddWidget(OpenGL);
 #endif
+#endif
+	renderDeviceLayout->AddWidget(OpenGL1);
+	renderDeviceLayout->AddWidget(Software);
 	renderDeviceLayout->AddStretch();
 
 	auto antialiasModesLayout = new HBoxLayout();
@@ -177,18 +201,26 @@ void VideoSettingsPage::Save()
 {
 	auto& settings = LauncherSettings::Get();
 
+#ifdef SURREAL_ENABLE_VULKAN
 	if (Vulkan->GetChecked())
 		settings.RenderDevice.Type = RenderDeviceType::Vulkan;
+#endif
 #ifdef WIN32
 	if (D3D11->GetChecked())
 		settings.RenderDevice.Type = RenderDeviceType::D3D11;
 	//if (D3D12->GetChecked())
 	//	settings.RenderDevice.Type = RenderDeviceType::D3D12;
 #endif
+#ifdef SURREAL_ENABLE_GL3
 #ifndef __APPLE__
 	if (OpenGL->GetChecked())
 		settings.RenderDevice.Type = RenderDeviceType::OpenGL;
 #endif
+#endif
+	if (OpenGL1->GetChecked())
+		settings.RenderDevice.Type = RenderDeviceType::OpenGL1;
+	if (Software->GetChecked())
+		settings.RenderDevice.Type = RenderDeviceType::Software;
 
 
 	settings.RenderDevice.UseVSync = UseVSync->GetChecked();
@@ -222,14 +254,22 @@ void VideoSettingsPage::Save()
 
 void VideoSettingsPage::OnResetButtonClicked()
 {
+#ifdef SURREAL_ENABLE_VULKAN
 	Vulkan->SetChecked(true);
+	OpenGL1->SetChecked(false);
+#else
+	OpenGL1->SetChecked(true);
+#endif
 #ifdef WIN32
 	D3D11->SetChecked(false);
 	//D3D12->SetChecked(false);
 #endif
+#ifdef SURREAL_ENABLE_GL3
 #ifndef __APPLE__
 	OpenGL->SetChecked(false);
 #endif
+#endif
+	Software->SetChecked(false);
 	UseVSync->SetChecked(true);
 	AntialiasModes->SetSelectedItem(0);
 	LightModes->SetSelectedItem(0);

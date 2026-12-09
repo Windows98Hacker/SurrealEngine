@@ -10,7 +10,9 @@ public:
 	~OpenGLCreationHelper();
 
 	void set_pixel_format();
+	void set_legacy_pixel_format();
 	HGLRC create_opengl3_context(HGLRC share_context, int major_version, int minor_version);
+	HGLRC create_legacy_context();
 
 private:
 	void set_active();

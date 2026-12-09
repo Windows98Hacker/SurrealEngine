@@ -12,7 +12,7 @@
 #include <unistd.h>
 #include <iostream>
 
-X11DisplayWindow::X11DisplayWindow(DisplayWindowHost* windowHost, WidgetType windowType, X11DisplayWindow* owner, RenderAPI renderAPI) : windowHost(windowHost), owner(owner)
+X11DisplayWindow::X11DisplayWindow(DisplayWindowHost* windowHost, WidgetType windowType, X11DisplayWindow* owner, RenderAPI renderAPI) : windowHost(windowHost), owner(owner), m_RenderAPI(renderAPI)
 {
 	auto connection = GetX11Connection();
 	display = connection->display;
@@ -21,6 +21,41 @@ X11DisplayWindow::X11DisplayWindow(DisplayWindowHost* windowHost, WidgetType win
 	depth = XDefaultDepth(display, screen);
 	visual = XDefaultVisual(display, screen);
 	colormap = XDefaultColormap(display, screen);
+
+#ifdef HAVE_GLX
+	if (renderAPI == RenderAPI::OpenGL1)
+	{
+		m_UseGLX = true;
+	}
+#ifndef HAVE_EGL
+	else if (renderAPI == RenderAPI::OpenGL)
+	{
+		m_UseGLX = true;
+	}
+#endif
+	if (m_UseGLX)
+	{
+		int attrList1[] = { GLX_RGBA, GLX_DOUBLEBUFFER, GLX_RED_SIZE, 8, GLX_GREEN_SIZE, 8, GLX_BLUE_SIZE, 8, GLX_DEPTH_SIZE, 24, GLX_STENCIL_SIZE, 8, None };
+		int attrList2[] = { GLX_RGBA, GLX_DOUBLEBUFFER, GLX_RED_SIZE, 8, GLX_GREEN_SIZE, 8, GLX_BLUE_SIZE, 8, GLX_DEPTH_SIZE, 24, None };
+		int attrList3[] = { GLX_RGBA, GLX_DOUBLEBUFFER, GLX_RED_SIZE, 5, GLX_GREEN_SIZE, 6, GLX_BLUE_SIZE, 5, GLX_DEPTH_SIZE, 16, None };
+		int attrList4[] = { GLX_RGBA, GLX_DOUBLEBUFFER, GLX_DEPTH_SIZE, 16, None };
+		int attrList5[] = { GLX_RGBA, GLX_DOUBLEBUFFER, None };
+
+		m_GLXVisualInfo = glXChooseVisual(display, screen, attrList1);
+		if (!m_GLXVisualInfo) m_GLXVisualInfo = glXChooseVisual(display, screen, attrList2);
+		if (!m_GLXVisualInfo) m_GLXVisualInfo = glXChooseVisual(display, screen, attrList3);
+		if (!m_GLXVisualInfo) m_GLXVisualInfo = glXChooseVisual(display, screen, attrList4);
+		if (!m_GLXVisualInfo) m_GLXVisualInfo = glXChooseVisual(display, screen, attrList5);
+
+		if (m_GLXVisualInfo)
+		{
+			depth = m_GLXVisualInfo->depth;
+			visual = m_GLXVisualInfo->visual;
+			colormap = XCreateColormap(display, XRootWindow(display, screen), visual, AllocNone);
+			ownColormap = true;
+		}
+	}
+#endif
 
 	if (char* value = XGetDefault(display, "Xft", "dpi"))
 	{
@@ -46,7 +81,7 @@ X11DisplayWindow::X11DisplayWindow(DisplayWindowHost* windowHost, WidgetType win
 		attributes.event_mask |= ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
 	}
 		
-	unsigned long mask = CWBackingStore | CWSaveUnder | CWEventMask | CWOverrideRedirect;
+	unsigned long mask = CWBackingStore | CWSaveUnder | CWEventMask | CWOverrideRedirect | CWColormap;
 
 	window = XCreateWindow(display, XRootWindow(display, screen), 0, 0, 100, 100, 0, depth, InputOutput, visual, mask, &attributes);
 	connection->windows[window] = this;
@@ -139,6 +174,7 @@ X11DisplayWindow::~X11DisplayWindow()
 		XFreePixmap(display, cursor_bitmap);
 	}
 
+#ifdef HAVE_EGL
 	if (m_EGLContext)
 	{
 		eglMakeCurrent(m_EGLDisplay, m_EGLSurface, m_EGLSurface, nullptr);
@@ -150,9 +186,25 @@ X11DisplayWindow::~X11DisplayWindow()
 		m_EGLSurface = nullptr;
 		m_EGLDisplay = nullptr;
 	}
+#endif
+#ifdef HAVE_GLX
+	if (m_GLXContext)
+	{
+		glXMakeCurrent(display, None, nullptr);
+		glXDestroyContext(display, m_GLXContext);
+		m_GLXContext = nullptr;
+	}
+	if (m_GLXVisualInfo)
+	{
+		XFree(m_GLXVisualInfo);
+		m_GLXVisualInfo = nullptr;
+	}
+#endif
 
 	DestroyBackbuffer();
 	XDestroyWindow(display, window);
+	if (ownColormap)
+		XFreeColormap(display, colormap);
 	GetX11Connection()->windows.erase(GetX11Connection()->windows.find(window));
 }
 
@@ -546,8 +598,9 @@ double X11DisplayWindow::GetDpiScale() const
 
 void X11DisplayWindow::CreateBackbuffer(int width, int height)
 {
-	backbuffer.pixels = malloc(width * height * sizeof(uint32_t));
-	backbuffer.image = XCreateImage(display, DefaultVisual(display, screen), depth, ZPixmap, 0, (char*)backbuffer.pixels, width, height, 32, 0);
+	backbuffer.bytesPerPixel = (depth <= 16) ? 2 : 4;
+	backbuffer.pixels = malloc(static_cast<size_t>(width) * static_cast<size_t>(height) * backbuffer.bytesPerPixel);
+	backbuffer.image = XCreateImage(display, visual, depth, ZPixmap, 0, (char*)backbuffer.pixels, width, height, (depth <= 16) ? 16 : 32, 0);
 	backbuffer.pixmap = XCreatePixmap(display, window, width, height, depth);
 	backbuffer.width = width;
 	backbuffer.height = height;
@@ -578,10 +631,42 @@ void X11DisplayWindow::PresentBitmap(int width, int height, const uint32_t* pixe
 
 	if (backbuffer.width == width && backbuffer.height == height)
 	{
-		memcpy(backbuffer.pixels, pixels, width * height * sizeof(uint32_t));
+		if (backbuffer.bytesPerPixel == 2)
+		{
+			uint16_t* dst = static_cast<uint16_t*>(backbuffer.pixels);
+			const int count = width * height;
+			if (visual && visual->green_mask == 0x07e0)
+			{
+				// Fast RGB565 conversion (ThinkPad T23 SuperSavage DefaultDepth 16)
+				for (int i = 0; i < count; i++)
+				{
+					uint32_t p = pixels[i];
+					uint32_t r = (p >> 19) & 0x1f;
+					uint32_t g = (p >> 10) & 0x3f;
+					uint32_t b = (p >> 3) & 0x1f;
+					dst[i] = static_cast<uint16_t>((r << 11) | (g << 5) | b);
+				}
+			}
+			else
+			{
+				// RGB555 fallback
+				for (int i = 0; i < count; i++)
+				{
+					uint32_t p = pixels[i];
+					uint32_t r = (p >> 19) & 0x1f;
+					uint32_t g = (p >> 11) & 0x1f;
+					uint32_t b = (p >> 3) & 0x1f;
+					dst[i] = static_cast<uint16_t>((r << 10) | (g << 5) | b);
+				}
+			}
+		}
+		else
+		{
+			memcpy(backbuffer.pixels, pixels, static_cast<size_t>(width) * static_cast<size_t>(height) * sizeof(uint32_t));
+		}
 		GC gc = XDefaultGC(display, screen);
 		XPutImage(display, backbuffer.pixmap, gc, backbuffer.image, 0, 0, 0, 0, width, height);
-		XCopyArea(display, backbuffer.pixmap, window, gc, 0, 0, width, height, BlackPixel(display, screen), WhitePixel(display, screen));
+		XCopyArea(display, backbuffer.pixmap, window, gc, 0, 0, width, height, 0, 0);
 	}
 }
 
@@ -1238,6 +1323,22 @@ void X11DisplayWindow::OnSelectionRequest(XEvent* event)
 
 void X11DisplayWindow::CreateGLContext()
 {
+#ifdef HAVE_GLX
+	if (m_UseGLX)
+	{
+		if (!m_GLXVisualInfo)
+			throw std::runtime_error("No suitable GLX visual found for OpenGL");
+
+		m_GLXContext = glXCreateContext(display, m_GLXVisualInfo, nullptr, GL_TRUE);
+		if (!m_GLXContext)
+			m_GLXContext = glXCreateContext(display, m_GLXVisualInfo, nullptr, GL_FALSE);
+		if (!m_GLXContext)
+			throw std::runtime_error("Failed to create GLX context");
+		return;
+	}
+#endif
+
+#ifdef HAVE_EGL
 	EGLint majorVer, minorVer;
 
 	EGLint ctxAttrs[] = {
@@ -1300,27 +1401,95 @@ void X11DisplayWindow::CreateGLContext()
 
 	if (m_EGLSurface == EGL_NO_SURFACE)
 		throw std::runtime_error("Failed to create EGL surface. Error code: " + std::to_string(eglGetError()));
+#else
+	throw std::runtime_error("OpenGL (EGL/GLX) support not available");
+#endif
 }
 
 void X11DisplayWindow::MakeGLContextCurrent()
 {
+#ifdef HAVE_GLX
+	if (m_UseGLX)
+	{
+		if (!m_GLXContext || !glXMakeCurrent(display, window, m_GLXContext))
+			throw std::runtime_error("Error in glXMakeCurrent()");
+		return;
+	}
+#endif
+#ifdef HAVE_EGL
 	if (!eglMakeCurrent(m_EGLDisplay, m_EGLSurface, m_EGLSurface, m_EGLContext))
 		throw std::runtime_error("Error in eglMakeCurrent(). Error code: " + std::to_string(eglGetError()));
+#else
+	throw std::runtime_error("OpenGL (EGL/GLX) support not available");
+#endif
 }
 
 bool X11DisplayWindow::SetGLSwapInterval(int interval)
 {
+#ifdef HAVE_GLX
+	if (m_UseGLX)
+	{
+		typedef void (*PFN_glXSwapIntervalEXT)(Display*, GLXDrawable, int);
+		typedef int (*PFN_glXSwapIntervalMESA)(unsigned int);
+		typedef int (*PFN_glXSwapIntervalSGI)(int);
+
+		static auto pSwapIntervalEXT = reinterpret_cast<PFN_glXSwapIntervalEXT>(GetGLProcAddress("glXSwapIntervalEXT"));
+		static auto pSwapIntervalMESA = reinterpret_cast<PFN_glXSwapIntervalMESA>(GetGLProcAddress("glXSwapIntervalMESA"));
+		static auto pSwapIntervalSGI = reinterpret_cast<PFN_glXSwapIntervalSGI>(GetGLProcAddress("glXSwapIntervalSGI"));
+
+		if (pSwapIntervalEXT)
+		{
+			pSwapIntervalEXT(display, window, interval < 0 ? 1 : interval);
+			return true;
+		}
+		if (pSwapIntervalMESA)
+		{
+			return pSwapIntervalMESA(interval <= 0 ? 0u : static_cast<unsigned int>(interval)) == 0;
+		}
+		if (pSwapIntervalSGI && interval > 0)
+		{
+			return pSwapIntervalSGI(interval) == 0;
+		}
+		return false;
+	}
+#endif
+#ifdef HAVE_EGL
 	return eglSwapInterval(m_EGLDisplay, interval);
+#else
+	return false;
+#endif
 }
 
 void X11DisplayWindow::SwapGLBuffers()
 {
+#ifdef HAVE_GLX
+	if (m_UseGLX)
+	{
+		glXSwapBuffers(display, window);
+		return;
+	}
+#endif
+#ifdef HAVE_EGL
 	eglSwapBuffers(m_EGLDisplay, m_EGLSurface);
+#endif
 }
 
 DisplayWindow::GLFuncPtr X11DisplayWindow::GetGLProcAddress(const char* name)
 {
+#ifdef HAVE_GLX
+	if (m_UseGLX)
+	{
+		GLFuncPtr fn = reinterpret_cast<GLFuncPtr>(glXGetProcAddressARB(reinterpret_cast<const GLubyte*>(name)));
+		if (!fn)
+			fn = reinterpret_cast<GLFuncPtr>(dlsym(RTLD_DEFAULT, name));
+		return fn;
+	}
+#endif
+#ifdef HAVE_EGL
 	return (GLFuncPtr)eglGetProcAddress(name);
+#else
+	return nullptr;
+#endif
 }
 
 // This is to avoid needing all the Vulkan headers and the volk binding library just for this:

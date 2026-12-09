@@ -2,8 +2,14 @@
 #include "Precomp.h"
 #include "RenderDevice.h"
 #include "LauncherSettings.h"
+#ifdef SURREAL_ENABLE_VULKAN
 #include "Vulkan/VulkanRenderDevice.h"
+#endif
+#ifdef SURREAL_ENABLE_GL3
 #include "OpenGL/GLRenderDevice.h"
+#endif
+#include "OpenGL1/GL1RenderDevice.h"
+#include "Software/SoftRenderDevice.h"
 #ifdef WIN32
 #include "D3D11/D3D11RenderDevice.h"
 #endif
@@ -29,13 +35,27 @@ RenderDevice::RenderDevice()
 
 std::unique_ptr<RenderDevice> RenderDevice::Create(Widget* viewport, RenderAPI renderAPI)
 {
+#ifdef SURREAL_ENABLE_VULKAN
 	if (renderAPI == RenderAPI::Vulkan)
 	{
 		return std::make_unique<VulkanRenderDevice>(viewport);
 	}
-	else if (renderAPI == RenderAPI::OpenGL)
+	else
+#endif
+#ifdef SURREAL_ENABLE_GL3
+	if (renderAPI == RenderAPI::OpenGL)
 	{
 		return std::make_unique<GLRenderDevice>(viewport);
+	}
+	else
+#endif
+	if (renderAPI == RenderAPI::OpenGL1)
+	{
+		return std::make_unique<GL1RenderDevice>(viewport);
+	}
+	else if (renderAPI == RenderAPI::Bitmap)
+	{
+		return std::make_unique<SoftRenderDevice>(viewport);
 	}
 #ifdef WIN32
 	else if (renderAPI == RenderAPI::D3D11)

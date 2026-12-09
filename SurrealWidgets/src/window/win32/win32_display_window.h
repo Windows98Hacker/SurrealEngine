@@ -93,6 +93,7 @@ public:
 	static LRESULT CALLBACK WndProc(HWND windowhandle, UINT msg, WPARAM wparam, LPARAM lparam);
 
 	DisplayWindowHost* WindowHost = nullptr;
+	RenderAPI m_RenderAPI = RenderAPI::Unspecified;
 	bool PopupWindow = false;
 
 	Win32NativeHandle WindowHandle;

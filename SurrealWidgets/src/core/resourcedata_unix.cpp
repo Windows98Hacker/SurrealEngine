@@ -4,8 +4,12 @@
 #include <vector>
 #include <string>
 #include <cmath>
+#ifdef HAVE_GLIB
 #include <gio/gio.h>
+#endif
+#ifdef HAVE_FONTCONFIG
 #include <fontconfig/fontconfig.h>
+#endif
 
 static std::vector<uint8_t> ReadAllBytes(const std::string& filename)
 {
@@ -23,24 +27,20 @@ static std::vector<uint8_t> ReadAllBytes(const std::string& filename)
 	return buffer;
 }
 
-static std::vector<SingleFontData> GetGtkUIFont(const std::string& propertyName)
+static bool FileExistsReadable(const std::string& filename)
 {
-	// Ask GTK what the UI font is:
+	std::ifstream file(filename, std::ios::binary);
+	return static_cast<bool>(file);
+}
 
-	GSettings *settings = g_settings_new ("org.gnome.desktop.interface");
-	gchar* str = g_settings_get_string(settings, propertyName.c_str());
-	if (!str)
-		throw std::runtime_error("Could not get gtk font property");
-	std::string fontname = str;
-	g_free(str);
-
-	// Find the font filename using fontconfig:
-
+static std::string TryFindFontViaFontconfig(const std::string& patternName)
+{
+#ifdef HAVE_FONTCONFIG
 	std::string filename;
 	FcConfig* config = FcInitLoadConfigAndFonts();
 	if (config)
 	{
-		FcPattern* pat = FcNameParse((const FcChar8*)(fontname.c_str()));
+		FcPattern* pat = FcNameParse(reinterpret_cast<const FcChar8*>(patternName.c_str()));
 		if (pat)
 		{
 			FcConfigSubstitute(config, pat, FcMatchPattern);
@@ -50,15 +50,88 @@ static std::vector<SingleFontData> GetGtkUIFont(const std::string& propertyName)
 			if (font)
 			{
 				FcChar8* file = nullptr;
-				if (FcPatternGetString(font, FC_FILE, 0, &file) == FcResultMatch)
-					filename = (const char*)file;
+				if (FcPatternGetString(font, FC_FILE, 0, &file) == FcResultMatch && file)
+					filename = reinterpret_cast<const char*>(file);
 				FcPatternDestroy(font);
 			}
 			FcPatternDestroy(pat);
 		}
 	}
+	return filename;
+#else
+	(void)patternName;
+	return {};
+#endif
+}
+
+static std::vector<SingleFontData> GetUnixUIFont(const std::string& propertyName, const std::string& fallbackPattern, bool monospace)
+{
+	std::string fontname = fallbackPattern;
+
+#ifdef HAVE_GLIB
+	GSettingsSchemaSource* schemaSource = g_settings_schema_source_get_default();
+	if (schemaSource)
+	{
+		GSettingsSchema* schema = g_settings_schema_source_lookup(schemaSource, "org.gnome.desktop.interface", TRUE);
+		if (schema)
+		{
+			if (g_settings_schema_has_key(schema, propertyName.c_str()))
+			{
+				GSettings* settings = g_settings_new("org.gnome.desktop.interface");
+				if (settings)
+				{
+					gchar* str = g_settings_get_string(settings, propertyName.c_str());
+					if (str && *str)
+						fontname = str;
+					if (str)
+						g_free(str);
+					g_object_unref(settings);
+				}
+			}
+			g_settings_schema_unref(schema);
+		}
+	}
+#else
+	(void)propertyName;
+#endif
+
+	std::string filename = TryFindFontViaFontconfig(fontname);
+	if (filename.empty() && fontname != fallbackPattern)
+		filename = TryFindFontViaFontconfig(fallbackPattern);
+
 	if (filename.empty())
-		throw std::runtime_error("Could not find font filename for: " + fontname);
+	{
+		static const char* const sansFallbacks[] = {
+			"/usr/X11R7/lib/X11/fonts/TTF/Vera.ttf",
+			"/usr/X11R7/lib/X11/fonts/TTF/luxisr.ttf",
+			"/usr/pkg/share/fonts/X11/TTF/DejaVuSans.ttf",
+			"/usr/pkg/share/fonts/TTF/DejaVuSans.ttf",
+			"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+			"/usr/share/fonts/TTF/DejaVuSans.ttf",
+			"/usr/share/fonts/noto/NotoSans-Regular.ttf",
+		};
+		static const char* const monoFallbacks[] = {
+			"/usr/X11R7/lib/X11/fonts/TTF/VeraMono.ttf",
+			"/usr/X11R7/lib/X11/fonts/TTF/luximr.ttf",
+			"/usr/pkg/share/fonts/X11/TTF/DejaVuSansMono.ttf",
+			"/usr/pkg/share/fonts/TTF/DejaVuSansMono.ttf",
+			"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+			"/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+		};
+		const char* const* list = monospace ? monoFallbacks : sansFallbacks;
+		size_t count = monospace ? (sizeof(monoFallbacks) / sizeof(monoFallbacks[0])) : (sizeof(sansFallbacks) / sizeof(sansFallbacks[0]));
+		for (size_t i = 0; i < count; i++)
+		{
+			if (FileExistsReadable(list[i]))
+			{
+				filename = list[i];
+				break;
+			}
+		}
+	}
+
+	if (filename.empty())
+		throw std::runtime_error("Could not find UI font filename for: " + fontname);
 
 	SingleFontData fontdata;
 	fontdata.fontdata = ReadAllBytes(filename);
@@ -67,12 +140,12 @@ static std::vector<SingleFontData> GetGtkUIFont(const std::string& propertyName)
 
 std::vector<SingleFontData> ResourceData::LoadSystemFont()
 {
-	return GetGtkUIFont("font-name");
+	return GetUnixUIFont("font-name", "sans-serif", false);
 }
 
 std::vector<SingleFontData> ResourceData::LoadMonospaceSystemFont()
 {
-	return GetGtkUIFont("monospace-font-name");
+	return GetUnixUIFont("monospace-font-name", "monospace", true);
 }
 
 double ResourceData::GetSystemFontSize()

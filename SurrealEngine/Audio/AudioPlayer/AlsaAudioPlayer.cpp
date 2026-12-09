@@ -1,6 +1,6 @@
 
 #include "Precomp.h"
-#if !defined(WIN32) && !defined(__APPLE__)
+#if !defined(WIN32) && !defined(__APPLE__) && !defined(__NetBSD__)
 #include "AlsaAudioPlayer.h"
 #include "../AudioSource.h"
 #include <stdexcept>

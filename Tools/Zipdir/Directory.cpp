@@ -25,6 +25,9 @@
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #endif
+#ifdef __NetBSD__
+#include <sys/sysctl.h>
+#endif
 #else
 #define NOMINMAX
 #define WIN32_MEAN_AND_LEAN
@@ -297,6 +300,21 @@ std::string Directory::exePath()
 	}
 
 	return std::string(exe_file);
+#elif defined(__NetBSD__)
+	int mib[4] = { CTL_KERN, KERN_PROC_ARGS, -1, KERN_PROC_PATHNAME };
+	size_t len = sizeof(exe_file);
+	if (sysctl(mib, 4, exe_file, &len, nullptr, 0) == 0 && len > 0)
+	{
+		exe_file[len < sizeof(exe_file) ? len : sizeof(exe_file) - 1] = '\0';
+		return std::string(dirname(exe_file)) + "/";
+	}
+	ssize_t size = readlink("/proc/curproc/exe", exe_file, sizeof(exe_file) - 1);
+	if (size >= 0)
+	{
+		exe_file[size] = '\0';
+		return std::string(dirname(exe_file)) + "/";
+	}
+	throw std::runtime_error("get_exe_path: could not determine executable path on NetBSD");
 #else
 #ifndef PROC_EXE_PATH
 #define PROC_EXE_PATH "/proc/self/exe"
@@ -344,6 +362,21 @@ std::string Directory::exePath()
 			throw std::runtime_error("get_exe_path: could not find path");
 		else
 			return std::string(exe_file);
+#elif defined(__NetBSD__)
+	int mib[4] = { CTL_KERN, KERN_PROC_ARGS, -1, KERN_PROC_PATHNAME };
+	size_t len = sizeof(exe_file);
+	if (sysctl(mib, 4, exe_file, &len, nullptr, 0) == 0 && len > 0)
+	{
+		exe_file[len < sizeof(exe_file) ? len : sizeof(exe_file) - 1] = '\0';
+		return std::string(dirname(exe_file)) + "/";
+	}
+	ssize_t size = readlink("/proc/curproc/exe", exe_file, sizeof(exe_file) - 1);
+	if (size >= 0)
+	{
+		exe_file[size] = '\0';
+		return std::string(dirname(exe_file)) + "/";
+	}
+	throw std::runtime_error("get_exe_path: could not determine executable path on NetBSD");
 #else
 		throw std::runtime_error("get_exe_path: proc file system not accessible");
 #endif

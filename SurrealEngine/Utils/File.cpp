@@ -23,6 +23,10 @@
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
 #endif
+#ifdef __NetBSD__
+#include <sys/sysctl.h>
+#include <climits>
+#endif
 #ifdef EXTERN___PROGNAME
 extern const char* __progname;
 #endif
@@ -430,6 +434,22 @@ std::string OS::executable_path()
 	}
 
 	return std::string(exePath);
+#elif defined(__NetBSD__)
+	char exe_file[PATH_MAX];
+	int mib[4] = { CTL_KERN, KERN_PROC_ARGS, -1, KERN_PROC_PATHNAME };
+	size_t len = sizeof(exe_file);
+	if (sysctl(mib, 4, exe_file, &len, nullptr, 0) == 0 && len > 0)
+	{
+		exe_file[std::min(len, sizeof(exe_file) - 1)] = '\0';
+		return std::string(dirname(exe_file)) + "/";
+	}
+	ssize_t size = readlink("/proc/curproc/exe", exe_file, sizeof(exe_file) - 1);
+	if (size >= 0)
+	{
+		exe_file[size] = '\0';
+		return std::string(dirname(exe_file)) + "/";
+	}
+	Exception::Throw("get_exe_path: could not determine executable path on NetBSD");
 #else
 	#ifndef PROC_EXE_PATH
 	#define PROC_EXE_PATH "/proc/self/exe"
@@ -532,7 +552,10 @@ std::string OS::find_truetype_font(const std::string& font_name_and_extension)
 	const Array<std::string> possible_fonts_folders = {
 		"/usr/share/fonts",
 		"/usr/share/fonts/truetype",
-		"/usr/share/fonts/TTF"
+		"/usr/share/fonts/TTF",
+		"/usr/X11R7/lib/X11/fonts/TTF",
+		"/usr/pkg/share/fonts/X11/TTF",
+		"/usr/pkg/share/fonts/TTF"
 	};
 #endif
 
