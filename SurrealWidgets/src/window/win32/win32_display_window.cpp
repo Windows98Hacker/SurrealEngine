@@ -612,15 +612,15 @@ void Win32DisplayWindow::PresentBitmap(int width, int height, const uint32_t* pi
 
 	HDC dc = PaintDC;
 	bool releaseDc = false;
-	if (dc == 0 && WindowHandle)
+	if (dc == 0 && WindowHandle.hwnd)
 	{
-		dc = GetDC(WindowHandle);
+		dc = GetDC(WindowHandle.hwnd);
 		releaseDc = (dc != 0);
 	}
 	if (dc != 0)
 	{
 		RECT rc = {};
-		GetClientRect(WindowHandle, &rc);
+		GetClientRect(WindowHandle.hwnd, &rc);
 		int dstW = rc.right - rc.left;
 		int dstH = rc.bottom - rc.top;
 		if (dstW > 0 && dstH > 0 && (dstW != width || dstH != height))
@@ -633,7 +633,7 @@ void Win32DisplayWindow::PresentBitmap(int width, int height, const uint32_t* pi
 			SetDIBitsToDevice(dc, 0, 0, width, height, 0, 0, 0, height, pixels, (const BITMAPINFO*)&header, BI_RGB);
 		}
 		if (releaseDc)
-			ReleaseDC(WindowHandle, dc);
+			ReleaseDC(WindowHandle.hwnd, dc);
 	}
 }
 
