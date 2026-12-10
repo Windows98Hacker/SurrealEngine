@@ -36,9 +36,10 @@ NetBSDAudioPlayer::NetBSDAudioPlayer(std::unique_ptr<AudioSource> audiosource) :
 		return true;
 	};
 
-	if (!configure_rate(44100))
+	int requested = source ? source->GetFrequency() : 22050;
+	if (!configure_rate(requested))
 	{
-		if (!configure_rate(22050))
+		if (!configure_rate(22050) && !configure_rate(44100))
 		{
 			close(audio_fd);
 			audio_fd = -1;

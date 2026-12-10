@@ -74,6 +74,23 @@ public:
 		bool Bloom = false;
 		int BloomAmount = 128;
 		bool UseDebugLayer = false;
+		int RenderScale = 0; // 0 = auto (2x on NetBSD / >640x480 for Software), 1 = native, 2 = 2x
+
+		int GetEffectiveRenderScale(int nativeW, int nativeH) const
+		{
+			int s = RenderScale;
+			if (s <= 0)
+			{
+#if defined(__NetBSD__) || defined(NOSSE)
+				s = (nativeW > 640 || nativeH > 480) ? 2 : 1;
+#else
+				(void)nativeW;
+				(void)nativeH;
+				s = 1;
+#endif
+			}
+			return s < 1 ? 1 : (s > 4 ? 4 : s);
+		}
 	} RenderDevice;
 
 	struct

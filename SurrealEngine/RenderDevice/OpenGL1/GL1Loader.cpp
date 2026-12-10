@@ -120,6 +120,13 @@ void GL1Functions::Initialize(Widget* viewport)
 		Caps.IsSavageGPU = true;
 		Caps.Use16BitTextures = true;
 	}
+	if (lowerRenderer.find("softpipe") != std::string::npos ||
+		lowerRenderer.find("llvmpipe") != std::string::npos ||
+		lowerRenderer.find("swrast") != std::string::npos ||
+		lowerRenderer.find("software rasterizer") != std::string::npos)
+	{
+		Caps.IsSoftwareGL = true;
+	}
 
 	LogMessage("GL1Drv: Vendor='" + Caps.Vendor + "' Renderer='" + Caps.Renderer + "' Version='" + Caps.Version + "'");
 	LogMessage("GL1Drv: MaxTex=" + std::to_string(Caps.MaxTextureSize) +
@@ -127,5 +134,6 @@ void GL1Functions::Initialize(Widget* viewport)
 		" StencilBits=" + std::to_string(Caps.StencilBits) +
 		" S3TC=" + std::string(Caps.HasS3TC ? "yes" : "no") +
 		" Combine=" + std::string(Caps.HasTexEnvCombine ? "yes" : "no") +
-		(Caps.IsSavageGPU ? " [S3 Savage profile]" : ""));
+		(Caps.IsSavageGPU ? " [S3 Savage profile]" : "") +
+		(Caps.IsSoftwareGL ? " [Software GL]" : ""));
 }

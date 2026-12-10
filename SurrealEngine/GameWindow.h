@@ -123,6 +123,7 @@ public:
 
 	int GetPixelWidth();
 	int GetPixelHeight();
+	int GetRenderScale() const;
 
 	void ToggleWindowFullscreen(Size newResolution);
 
@@ -152,5 +153,6 @@ private:
 	Size GetClosestResolution(Size resolution) const;
 
 	GameWindowHost* windowHost = nullptr;
+	bool isSoftwareRenderer = false;
 	std::unique_ptr<RenderDevice> device;
 };

@@ -130,6 +130,7 @@ public:
 	virtual void SetSceneNode(SceneNode* Frame) = 0;
 	virtual void PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags) = 0;
 	virtual bool SupportsTextureFormat(TextureFormat Format) = 0;
+	virtual bool SupportsFogmaps() const { return true; }
 	virtual void UpdateTextureRect(TextureInfo& Info, int U, int V, int UL, int VL) = 0;
 
 	bool ParseCommand(std::string* cmd, const std::string& keyword) { return false; }

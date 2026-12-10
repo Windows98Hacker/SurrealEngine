@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "LightSystem.h"
+#include "Render/RenderSubsystem.h"
 #include "RenderDevice/RenderDevice.h"
 #include "FogmapBuilder.h"
 #include "Packages/Engine/Actors/Brush/UMover.h"
@@ -49,6 +50,9 @@ TextureInfo LightSystem::GetFogmap(UModel* model, int lightmapIndex, const Coord
 #ifdef NOFOG
 	return {};
 #else
+	if (engine && engine->render && engine->render->Device && !engine->render->Device->SupportsFogmaps())
+		return {};
+
 	if (!zoneActor || !zoneActor->bFogZone() || lightmapIndex < 0)
 		return {};
 

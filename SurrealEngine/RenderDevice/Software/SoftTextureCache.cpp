@@ -4,6 +4,9 @@
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include <algorithm>
 #include <cstring>
+#ifdef USE_SSE1
+#include <xmmintrin.h>
+#endif
 
 SoftTextureCache::SoftTextureCache()
 {
@@ -361,6 +364,20 @@ void SoftTextureCache::BuildTexture(SoftCachedTexture& tex, const TextureInfo& i
 		case TextureFormat::RGBA32_F:
 		{
 			const float* src = reinterpret_cast<const float*>(srcMip.Data.data());
+#ifdef USE_SSE1
+			__m128 scale255 = _mm_set1_ps(255.0f);
+			__m128 zero = _mm_setzero_ps();
+			for (size_t i = 0; i < count; i++)
+			{
+				__m128 v = _mm_mul_ps(_mm_loadu_ps(src + i * 4), scale255);
+				v = _mm_min_ps(_mm_max_ps(v, zero), scale255);
+				uint32_t r = static_cast<uint32_t>(_mm_cvtt_ss2si(v));
+				uint32_t g = static_cast<uint32_t>(_mm_cvtt_ss2si(_mm_shuffle_ps(v, v, _MM_SHUFFLE(1, 1, 1, 1))));
+				uint32_t b = static_cast<uint32_t>(_mm_cvtt_ss2si(_mm_shuffle_ps(v, v, _MM_SHUFFLE(2, 2, 2, 2))));
+				uint32_t a = static_cast<uint32_t>(_mm_cvtt_ss2si(_mm_shuffle_ps(v, v, _MM_SHUFFLE(3, 3, 3, 3))));
+				level.Pixels[i] = b | (g << 8) | (r << 16) | (a << 24);
+			}
+#else
 			for (size_t i = 0; i < count; i++)
 			{
 				uint8_t r = static_cast<uint8_t>(std::clamp(src[i * 4 + 0] * 255.0f, 0.0f, 255.0f));
@@ -369,6 +386,7 @@ void SoftTextureCache::BuildTexture(SoftCachedTexture& tex, const TextureInfo& i
 				uint8_t a = static_cast<uint8_t>(std::clamp(src[i * 4 + 3] * 255.0f, 0.0f, 255.0f));
 				level.Pixels[i] = PackBGRA8(b, g, r, a);
 			}
+#endif
 			break;
 		}
 

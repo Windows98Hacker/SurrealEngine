@@ -10,8 +10,8 @@
 #include "Math/hsb.h"
 #include <cstring>
 
-#ifdef USE_SSE2
-#include <immintrin.h>
+#ifdef USE_SSE1
+#include <xmmintrin.h>
 #endif
 
 void LightmapBuilder::Setup(UModel* model, const Coords& mapCoords, int lightMap)
@@ -111,7 +111,7 @@ void LightmapBuilder::AddLightContribution(UActor* light)
 	float* dest = (float*)lightcolors.data();
 	int size = width * height;
 
-#ifdef USE_SSE2
+#ifdef USE_SSE1
 	__m128 mmlightcolor0 = _mm_setr_ps(lightcolorR, lightcolorG, lightcolorB, lightcolorR);
 	__m128 mmlightcolor1 = _mm_setr_ps(lightcolorG, lightcolorB, lightcolorR, lightcolorG);
 	__m128 mmlightcolor2 = _mm_setr_ps(lightcolorB, lightcolorR, lightcolorG, lightcolorB);

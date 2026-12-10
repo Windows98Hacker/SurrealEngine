@@ -611,9 +611,29 @@ void Win32DisplayWindow::PresentBitmap(int width, int height, const uint32_t* pi
 	header.bV5CSType = LCS_sRGB;
 
 	HDC dc = PaintDC;
+	bool releaseDc = false;
+	if (dc == 0 && WindowHandle)
+	{
+		dc = GetDC(WindowHandle);
+		releaseDc = (dc != 0);
+	}
 	if (dc != 0)
 	{
-		SetDIBitsToDevice(dc, 0, 0, width, height, 0, 0, 0, height, pixels, (const BITMAPINFO*)&header, BI_RGB);
+		RECT rc = {};
+		GetClientRect(WindowHandle, &rc);
+		int dstW = rc.right - rc.left;
+		int dstH = rc.bottom - rc.top;
+		if (dstW > 0 && dstH > 0 && (dstW != width || dstH != height))
+		{
+			SetStretchBltMode(dc, COLORONCOLOR);
+			StretchDIBits(dc, 0, 0, dstW, dstH, 0, 0, width, height, pixels, (const BITMAPINFO*)&header, DIB_RGB_COLORS, SRCCOPY);
+		}
+		else
+		{
+			SetDIBitsToDevice(dc, 0, 0, width, height, 0, 0, 0, height, pixels, (const BITMAPINFO*)&header, BI_RGB);
+		}
+		if (releaseDc)
+			ReleaseDC(WindowHandle, dc);
 	}
 }
 

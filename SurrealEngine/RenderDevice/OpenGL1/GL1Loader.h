@@ -83,6 +83,7 @@ struct GL1Caps
 	bool HasClampToEdge = false;
 	bool HasBGRA = false;
 	bool IsSavageGPU = false;
+	bool IsSoftwareGL = false;
 	bool Use16BitTextures = false;
 
 	std::string Vendor;

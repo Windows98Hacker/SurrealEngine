@@ -25,7 +25,11 @@ public:
 	void Update() override;
 
 private:
+#if defined(__NetBSD__) || defined(NOSSE)
+	int mixing_frequency = 22050;
+#else
 	int mixing_frequency = 48000;
+#endif
 
 	std::vector<std::unique_ptr<AudioSound>> sounds;
 	std::unique_ptr<AudioPlayer> player;

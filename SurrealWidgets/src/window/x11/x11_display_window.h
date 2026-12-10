@@ -18,6 +18,11 @@
 #endif
 #include <GL/glx.h>
 #endif
+#ifdef HAVE_XSHM
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#include <X11/extensions/XShm.h>
+#endif
 #include <map>
 
 class X11DisplayWindow : public DisplayWindow
@@ -128,8 +133,8 @@ private:
 	bool isFullscreen = false;
 	double dpiScale = 1.0;
 
-	int ClientSizeX = 0;
-	int ClientSizeY = 0;
+	int ClientSizeX = 100;
+	int ClientSizeY = 100;
 
 	struct
 	{
@@ -147,12 +152,15 @@ private:
 
 	struct
 	{
-		Pixmap pixmap = None;
 		XImage* image = nullptr;
 		void* pixels = nullptr;
 		int width = 0;
 		int height = 0;
 		int bytesPerPixel = 4;
+#ifdef HAVE_XSHM
+		XShmSegmentInfo shminfo = {};
+		bool useShm = false;
+#endif
 	} backbuffer;
 
 	bool needsUpdate = false;

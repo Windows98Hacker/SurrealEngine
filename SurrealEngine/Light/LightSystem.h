@@ -7,8 +7,8 @@
 #include <unordered_map>
 #include <list>
 
-#ifdef USE_SSE2
-#include <immintrin.h>
+#ifdef USE_SSE1
+#include <xmmintrin.h>
 #endif
 
 class ULevel;
@@ -86,7 +86,7 @@ public:
 #ifndef NOFOG
 		vec3 view = CameraLocation;
 		vec3 rayDirection = location - view;
-#ifndef NOSSE
+#ifdef USE_SSE1
 		float depth = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(dot(rayDirection, rayDirection))));
 #else
 		float depth = std::sqrt(dot(rayDirection, rayDirection));
@@ -127,7 +127,7 @@ public:
 		// not intersecting
 		if (h < 0.0f) return 0.0f;
 
-#ifndef NOSSE
+#ifdef USE_SSE1
 		h = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(h)));
 #else
 		h = std::sqrt(h);

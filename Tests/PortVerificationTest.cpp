@@ -263,11 +263,91 @@ static void TestSoftRenderDevice()
 	const TextureColor& outsidePortal = fb[20 * W + 64];
 	Check(insidePortal.G > 200 && outsidePortal.G < 20,
 		"SoftRenderDevice stencil portal restricts rendering to incremented portal region");
+
+	// Test asymmetric split-edge Gouraud gradient interpolation (mid vertex left vs right)
+	dev.Lock(vec4(0.5f, 0.5f, 0.5f, 0.0f), vec4(0.0f), vec4(0.0f, 0.0f, 0.0f, 1.0f), nullptr, nullptr);
+	dev.SetSceneNode(&frame);
+	GouraudVertex asymTri[3] = {
+		{ vec3(-1.5f, -2.5f, 4.0f), vec3(1.0f, 0.0f, 0.0f), vec2(0.0f, 0.0f), vec4(0.0f) },
+		{ vec3( 2.0f,  0.0f, 4.0f), vec3(0.0f, 1.0f, 0.0f), vec2(1.0f, 0.5f), vec4(0.0f) },
+		{ vec3(-1.0f,  2.5f, 4.0f), vec3(0.0f, 0.0f, 1.0f), vec2(0.0f, 1.0f), vec4(0.0f) }
+	};
+	dev.DrawGouraudPolygon(whiteInfo, asymTri, 3, PF_Occlude);
+	dev.ReadPixels(fb.data());
+	dev.Unlock(false);
+
+	// Inside upper half (x ~ 64, y ~ 36) and lower half (x ~ 64, y ~ 60)
+	const TextureColor& asymMid = fb[48 * W + 64];
+	const TextureColor& asymTop = fb[36 * W + 64];
+	const TextureColor& asymBot = fb[60 * W + 64];
+	Check(asymMid.R > 40 && asymMid.G > 40 && asymMid.B > 40 &&
+		asymTop.R > asymTop.B && asymBot.B > asymBot.R,
+		"SoftRenderDevice asymmetric edge-walk triangle interpolates Gouraud colors cleanly");
+
+	// Test RGBA32_F lightmap decoding via SSE1 path
+	UnrealMipmap floatLmMip;
+	floatLmMip.Width = 2;
+	floatLmMip.Height = 2;
+	floatLmMip.Data.resize(2 * 2 * 4 * sizeof(float));
+	float* floatPtr = reinterpret_cast<float*>(floatLmMip.Data.data());
+	for (int i = 0; i < 4; i++)
+	{
+		floatPtr[i * 4 + 0] = 0.5f;
+		floatPtr[i * 4 + 1] = 0.25f;
+		floatPtr[i * 4 + 2] = 0.75f;
+		floatPtr[i * 4 + 3] = 1.0f;
+	}
+	TextureInfo floatLmInfo = {};
+	floatLmInfo.CacheID = 1005;
+	floatLmInfo.Format = TextureFormat::RGBA32_F;
+	floatLmInfo.USize = 2;
+	floatLmInfo.VSize = 2;
+	floatLmInfo.NumMips = 1;
+	floatLmInfo.Mips = &floatLmMip;
+
+	UnrealMipmap whiteDiffMip;
+	whiteDiffMip.Width = 2;
+	whiteDiffMip.Height = 2;
+	whiteDiffMip.Data.resize(16, 0xff);
+	TextureInfo whiteDiffInfo = {};
+	whiteDiffInfo.CacheID = 1006;
+	whiteDiffInfo.Format = TextureFormat::BGRA8;
+	whiteDiffInfo.USize = 2;
+	whiteDiffInfo.VSize = 2;
+	whiteDiffInfo.NumMips = 1;
+	whiteDiffInfo.Mips = &whiteDiffMip;
+
+	dev.Lock(vec4(0.5f, 0.5f, 0.5f, 0.0f), vec4(0.0f), vec4(0.0f, 0.0f, 0.0f, 1.0f), nullptr, nullptr);
+	dev.SetSceneNode(&frame);
+	surf.Texture = &whiteDiffInfo;
+	surf.LightMap = &floatLmInfo;
+	dev.DrawComplexSurface(surf, facet);
+	dev.ReadPixels(fb.data());
+	dev.Unlock(false);
+
+	const TextureColor& lmFloatPx = fb[48 * W + 64];
+	Check(lmFloatPx.R > 220 && std::abs(int(lmFloatPx.G) - 127) <= 12 && lmFloatPx.B > 220,
+		"SoftRenderDevice decodes RGBA32_F lightmaps with SSE1 cleanly");
+}
+
+static void TestSSE1Math()
+{
+	mat4 t = mat4::translate(3.0f, -4.0f, 5.0f);
+	mat4 s = mat4::scale(2.0f, 0.5f, 4.0f);
+	mat4 m = t * s;
+	vec4 v = m * vec4(1.0f, 2.0f, 3.0f, 1.0f);
+	// Result: (2*1 + 3, 0.5*2 - 4, 4*3 + 5, 1) = (5, -3, 17, 1)
+	Check(std::abs(v.x - 5.0f) < 1e-4f &&
+		std::abs(v.y - (-3.0f)) < 1e-4f &&
+		std::abs(v.z - 17.0f) < 1e-4f &&
+		std::abs(v.w - 1.0f) < 1e-4f,
+		"mat4 * mat4 and mat4 * vec4 SSE1 operations match expected affine result");
 }
 
 int main()
 {
 	std::printf("Running SurrealEngine NetBSD/Pentium3/SuperSavage port verification tests...\n");
+	TestSSE1Math();
 	TestGL1TextureHelpers();
 	TestSoftRenderDevice();
 	if (gFailures == 0)

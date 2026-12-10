@@ -313,6 +313,8 @@ void X11DisplayWindow::SetClientFrame(const Rect& box)
 	unsigned int mask = CWX | CWY | CWWidth | CWHeight;
 
 	XConfigureWindow(display, window, mask, &changes);
+	ClientSizeX = std::max(1, width);
+	ClientSizeY = std::max(1, height);
 }
 
 void X11DisplayWindow::Show()
@@ -555,6 +557,8 @@ Rect X11DisplayWindow::GetClientFrame() const
 Size X11DisplayWindow::GetClientSize() const
 {
 	double dpiscale = GetDpiScale();
+	if (ClientSizeX > 0 && ClientSizeY > 0)
+		return Size(ClientSizeX / dpiscale, ClientSizeY / dpiscale);
 
 	Window root = {};
 	int x = 0;
@@ -570,6 +574,9 @@ Size X11DisplayWindow::GetClientSize() const
 
 int X11DisplayWindow::GetPixelWidth() const
 {
+	if (ClientSizeX > 0)
+		return ClientSizeX;
+
 	Window root = {};
 	int x = 0;
 	int y = 0;
@@ -583,6 +590,9 @@ int X11DisplayWindow::GetPixelWidth() const
 
 int X11DisplayWindow::GetPixelHeight() const
 {
+	if (ClientSizeY > 0)
+		return ClientSizeY;
+
 	Window root = {};
 	int x = 0;
 	int y = 0;
@@ -599,25 +609,100 @@ double X11DisplayWindow::GetDpiScale() const
 	return dpiScale;
 }
 
+#ifdef HAVE_XSHM
+static bool g_XShmAttachError = false;
+static int XShmErrorTrap(Display*, XErrorEvent*)
+{
+	g_XShmAttachError = true;
+	return 0;
+}
+#endif
+
 void X11DisplayWindow::CreateBackbuffer(int width, int height)
 {
 	backbuffer.bytesPerPixel = (depth <= 16) ? 2 : 4;
-	backbuffer.pixels = malloc(static_cast<size_t>(width) * static_cast<size_t>(height) * backbuffer.bytesPerPixel);
-	backbuffer.image = XCreateImage(display, visual, depth, ZPixmap, 0, (char*)backbuffer.pixels, width, height, (depth <= 16) ? 16 : 32, 0);
-	backbuffer.pixmap = XCreatePixmap(display, window, width, height, depth);
 	backbuffer.width = width;
 	backbuffer.height = height;
+
+#ifdef HAVE_XSHM
+	backbuffer.useShm = false;
+	if (XShmQueryExtension(display))
+	{
+		XImage* shmImg = XShmCreateImage(display, visual, depth, ZPixmap, nullptr, &backbuffer.shminfo, static_cast<unsigned int>(width), static_cast<unsigned int>(height));
+		if (shmImg)
+		{
+			size_t bufBytes = static_cast<size_t>(shmImg->bytes_per_line) * static_cast<size_t>(shmImg->height);
+			backbuffer.shminfo.shmid = shmget(IPC_PRIVATE, bufBytes, IPC_CREAT | 0600);
+			if (backbuffer.shminfo.shmid >= 0)
+			{
+				void* shmAddr = shmat(backbuffer.shminfo.shmid, nullptr, 0);
+				if (shmAddr != reinterpret_cast<void*>(-1))
+				{
+					backbuffer.shminfo.shmaddr = static_cast<char*>(shmAddr);
+					backbuffer.shminfo.readOnly = False;
+					shmImg->data = backbuffer.shminfo.shmaddr;
+
+					g_XShmAttachError = false;
+					int (*prevHandler)(Display*, XErrorEvent*) = XSetErrorHandler(XShmErrorTrap);
+					Status attached = XShmAttach(display, &backbuffer.shminfo);
+					XSync(display, False);
+					XSetErrorHandler(prevHandler);
+
+					// Mark segment for automatic removal on exit/detach
+					shmctl(backbuffer.shminfo.shmid, IPC_RMID, nullptr);
+
+					if (attached && !g_XShmAttachError)
+					{
+						backbuffer.image = shmImg;
+						backbuffer.pixels = shmAddr;
+						backbuffer.useShm = true;
+						return;
+					}
+
+					shmdt(backbuffer.shminfo.shmaddr);
+				}
+				else
+				{
+					shmctl(backbuffer.shminfo.shmid, IPC_RMID, nullptr);
+				}
+			}
+			shmImg->data = nullptr;
+			XDestroyImage(shmImg);
+		}
+	}
+#endif
+
+	backbuffer.pixels = malloc(static_cast<size_t>(width) * static_cast<size_t>(height) * backbuffer.bytesPerPixel);
+	backbuffer.image = XCreateImage(display, visual, depth, ZPixmap, 0, (char*)backbuffer.pixels, width, height, (depth <= 16) ? 16 : 32, 0);
 }
 
 void X11DisplayWindow::DestroyBackbuffer()
 {
 	if (backbuffer.width > 0 && backbuffer.height > 0)
 	{
-		XDestroyImage(backbuffer.image);
-		XFreePixmap(display, backbuffer.pixmap);
+#ifdef HAVE_XSHM
+		if (backbuffer.useShm)
+		{
+			XShmDetach(display, &backbuffer.shminfo);
+			XSync(display, False);
+			if (backbuffer.image)
+			{
+				backbuffer.image->data = nullptr;
+				XDestroyImage(backbuffer.image);
+			}
+			if (backbuffer.shminfo.shmaddr && backbuffer.shminfo.shmaddr != reinterpret_cast<char*>(-1))
+				shmdt(backbuffer.shminfo.shmaddr);
+			backbuffer.useShm = false;
+			backbuffer.shminfo = {};
+		}
+		else
+#endif
+		{
+			if (backbuffer.image)
+				XDestroyImage(backbuffer.image);
+		}
 		backbuffer.width = 0;
 		backbuffer.height = 0;
-		backbuffer.pixmap = None;
 		backbuffer.image = nullptr;
 		backbuffer.pixels = nullptr;
 	}
@@ -625,51 +710,150 @@ void X11DisplayWindow::DestroyBackbuffer()
 
 void X11DisplayWindow::PresentBitmap(int width, int height, const uint32_t* pixels)
 {
-	if (backbuffer.width != width || backbuffer.height != height)
+	if (width <= 0 || height <= 0 || !pixels)
+		return;
+
+	int dstW = (ClientSizeX > 0) ? ClientSizeX : width;
+	int dstH = (ClientSizeY > 0) ? ClientSizeY : height;
+
+	if (backbuffer.width != dstW || backbuffer.height != dstH)
 	{
 		DestroyBackbuffer();
-		if (width > 0 && height > 0)
-			CreateBackbuffer(width, height);
+		CreateBackbuffer(dstW, dstH);
 	}
 
-	if (backbuffer.width == width && backbuffer.height == height)
+	if (backbuffer.width == dstW && backbuffer.height == dstH && backbuffer.image && backbuffer.pixels)
 	{
+		const int strideBytes = backbuffer.image->bytes_per_line;
+		uint8_t* dstBase = static_cast<uint8_t*>(backbuffer.pixels);
+		const bool isRGB565 = (visual && visual->green_mask == 0x07e0);
+
 		if (backbuffer.bytesPerPixel == 2)
 		{
-			uint16_t* dst = static_cast<uint16_t*>(backbuffer.pixels);
-			const int count = width * height;
-			if (visual && visual->green_mask == 0x07e0)
+			if (dstW == width && dstH == height && isRGB565)
 			{
-				// Fast RGB565 conversion (ThinkPad T23 SuperSavage DefaultDepth 16)
-				for (int i = 0; i < count; i++)
+				for (int y = 0; y < height; y++)
 				{
-					uint32_t p = pixels[i];
-					uint32_t r = (p >> 19) & 0x1f;
-					uint32_t g = (p >> 10) & 0x3f;
-					uint32_t b = (p >> 3) & 0x1f;
-					dst[i] = static_cast<uint16_t>((r << 11) | (g << 5) | b);
+					const uint32_t* srcRow = pixels + static_cast<size_t>(y) * width;
+					uint16_t* dstRow = reinterpret_cast<uint16_t*>(dstBase + static_cast<size_t>(y) * strideBytes);
+					int x = 0;
+					for (; x + 1 < width; x += 2)
+					{
+						uint32_t p0 = srcRow[x];
+						uint32_t p1 = srcRow[x + 1];
+						uint32_t c0 = ((p0 >> 8) & 0xf800) | ((p0 >> 5) & 0x07e0) | ((p0 >> 3) & 0x001f);
+						uint32_t c1 = ((p1 >> 8) & 0xf800) | ((p1 >> 5) & 0x07e0) | ((p1 >> 3) & 0x001f);
+						*reinterpret_cast<uint32_t*>(dstRow + x) = c0 | (c1 << 16);
+					}
+					if (x < width)
+					{
+						uint32_t p0 = srcRow[x];
+						dstRow[x] = static_cast<uint16_t>(((p0 >> 8) & 0xf800) | ((p0 >> 5) & 0x07e0) | ((p0 >> 3) & 0x001f));
+					}
+				}
+			}
+			else if (dstW == width * 2 && dstH == height * 2 && isRGB565)
+			{
+				const size_t rowCopyBytes = static_cast<size_t>(dstW) * 2;
+				for (int y = 0; y < height; y++)
+				{
+					const uint32_t* srcRow = pixels + static_cast<size_t>(y) * width;
+					uint8_t* dstPtr0 = dstBase + static_cast<size_t>(y * 2) * strideBytes;
+					uint32_t* dstPair0 = reinterpret_cast<uint32_t*>(dstPtr0);
+					for (int x = 0; x < width; x++)
+					{
+						uint32_t p = srcRow[x];
+						uint32_t c16 = ((p >> 8) & 0xf800) | ((p >> 5) & 0x07e0) | ((p >> 3) & 0x001f);
+						dstPair0[x] = c16 | (c16 << 16);
+					}
+					std::memcpy(dstPtr0 + strideBytes, dstPtr0, rowCopyBytes);
+				}
+			}
+			else if (isRGB565)
+			{
+				for (int dy = 0; dy < dstH; dy++)
+				{
+					int sy = (dy * height) / dstH;
+					const uint32_t* srcRow = pixels + static_cast<size_t>(sy) * width;
+					uint16_t* dstRow = reinterpret_cast<uint16_t*>(dstBase + static_cast<size_t>(dy) * strideBytes);
+					for (int dx = 0; dx < dstW; dx++)
+					{
+						uint32_t p = srcRow[(dx * width) / dstW];
+						dstRow[dx] = static_cast<uint16_t>(((p >> 8) & 0xf800) | ((p >> 5) & 0x07e0) | ((p >> 3) & 0x001f));
+					}
 				}
 			}
 			else
 			{
-				// RGB555 fallback
-				for (int i = 0; i < count; i++)
+				for (int dy = 0; dy < dstH; dy++)
 				{
-					uint32_t p = pixels[i];
-					uint32_t r = (p >> 19) & 0x1f;
-					uint32_t g = (p >> 11) & 0x1f;
-					uint32_t b = (p >> 3) & 0x1f;
-					dst[i] = static_cast<uint16_t>((r << 10) | (g << 5) | b);
+					int sy = (dy * height) / dstH;
+					const uint32_t* srcRow = pixels + static_cast<size_t>(sy) * width;
+					uint16_t* dstRow = reinterpret_cast<uint16_t*>(dstBase + static_cast<size_t>(dy) * strideBytes);
+					for (int dx = 0; dx < dstW; dx++)
+					{
+						uint32_t p = srcRow[(dx * width) / dstW];
+						uint32_t r = (p >> 19) & 0x1f;
+						uint32_t g = (p >> 11) & 0x1f;
+						uint32_t b = (p >> 3) & 0x1f;
+						dstRow[dx] = static_cast<uint16_t>((r << 10) | (g << 5) | b);
+					}
 				}
 			}
 		}
 		else
 		{
-			memcpy(backbuffer.pixels, pixels, static_cast<size_t>(width) * static_cast<size_t>(height) * sizeof(uint32_t));
+			if (dstW == width && dstH == height)
+			{
+				const size_t rowCopyBytes = static_cast<size_t>(width) * 4;
+				for (int y = 0; y < height; y++)
+				{
+					std::memcpy(dstBase + static_cast<size_t>(y) * strideBytes, pixels + static_cast<size_t>(y) * width, rowCopyBytes);
+				}
+			}
+			else if (dstW == width * 2 && dstH == height * 2)
+			{
+				const size_t rowCopyBytes = static_cast<size_t>(dstW) * 4;
+				for (int y = 0; y < height; y++)
+				{
+					const uint32_t* srcRow = pixels + static_cast<size_t>(y) * width;
+					uint8_t* dstPtr0 = dstBase + static_cast<size_t>(y * 2) * strideBytes;
+					uint32_t* dstRow0 = reinterpret_cast<uint32_t*>(dstPtr0);
+					for (int x = 0; x < width; x++)
+					{
+						uint32_t p = srcRow[x];
+						dstRow0[x * 2] = p;
+						dstRow0[x * 2 + 1] = p;
+					}
+					std::memcpy(dstPtr0 + strideBytes, dstPtr0, rowCopyBytes);
+				}
+			}
+			else
+			{
+				for (int dy = 0; dy < dstH; dy++)
+				{
+					int sy = (dy * height) / dstH;
+					const uint32_t* srcRow = pixels + static_cast<size_t>(sy) * width;
+					uint32_t* dstRow = reinterpret_cast<uint32_t*>(dstBase + static_cast<size_t>(dy) * strideBytes);
+					for (int dx = 0; dx < dstW; dx++)
+					{
+						dstRow[dx] = srcRow[(dx * width) / dstW];
+					}
+				}
+			}
 		}
+
 		GC gc = XDefaultGC(display, screen);
-		XPutImage(display, backbuffer.pixmap, gc, backbuffer.image, 0, 0, 0, 0, width, height);
-		XCopyArea(display, backbuffer.pixmap, window, gc, 0, 0, width, height, 0, 0);
+#ifdef HAVE_XSHM
+		if (backbuffer.useShm)
+		{
+			XShmPutImage(display, window, gc, backbuffer.image, 0, 0, 0, 0, static_cast<unsigned int>(dstW), static_cast<unsigned int>(dstH), False);
+			XSync(display, False);
+			return;
+		}
+#endif
+		XPutImage(display, window, gc, backbuffer.image, 0, 0, 0, 0, static_cast<unsigned int>(dstW), static_cast<unsigned int>(dstH));
+		XSync(display, False);
 	}
 }
 

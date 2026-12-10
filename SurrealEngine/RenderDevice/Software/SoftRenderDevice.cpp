@@ -1,6 +1,7 @@
 
 #include "Precomp.h"
 #include "SoftRenderDevice.h"
+#include "LauncherSettings.h"
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include <surrealwidgets/core/widget.h>
 #include <algorithm>
@@ -18,8 +19,16 @@ static inline uint32_t PackVec4ColorBGRA(const vec4& c)
 SoftRenderDevice::SoftRenderDevice(Widget* viewport)
 {
 	Viewport = viewport;
-	int w = Viewport ? std::max(1, Viewport->GetNativePixelWidth()) : HeadlessWidth;
-	int h = Viewport ? std::max(1, Viewport->GetNativePixelHeight()) : HeadlessHeight;
+	int w = HeadlessWidth;
+	int h = HeadlessHeight;
+	if (Viewport)
+	{
+		int nativeW = std::max(1, Viewport->GetNativePixelWidth());
+		int nativeH = std::max(1, Viewport->GetNativePixelHeight());
+		int scale = LauncherSettings::Get().RenderDevice.GetEffectiveRenderScale(nativeW, nativeH);
+		w = std::max(1, nativeW / scale);
+		h = std::max(1, nativeH / scale);
+	}
 	rasterizer.Resize(w, h);
 }
 
@@ -44,8 +53,16 @@ void SoftRenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClear
 	if (HitSize)
 		*HitSize = 0;
 
-	int w = Viewport ? std::max(1, Viewport->GetNativePixelWidth()) : HeadlessWidth;
-	int h = Viewport ? std::max(1, Viewport->GetNativePixelHeight()) : HeadlessHeight;
+	int w = HeadlessWidth;
+	int h = HeadlessHeight;
+	if (Viewport)
+	{
+		int nativeW = std::max(1, Viewport->GetNativePixelWidth());
+		int nativeH = std::max(1, Viewport->GetNativePixelHeight());
+		int scale = LauncherSettings::Get().RenderDevice.GetEffectiveRenderScale(nativeW, nativeH);
+		w = std::max(1, nativeW / scale);
+		h = std::max(1, nativeH / scale);
+	}
 	rasterizer.Resize(w, h);
 	rasterizer.SetViewport(0, 0, w, h);
 
@@ -84,7 +101,7 @@ void SoftRenderDevice::DrawComplexSurface(SurfaceInfo& Surface, SurfaceFacet& Fa
 
 	SoftCachedTexture* tex = textures.GetTexture(Surface.Texture, masked);
 	SoftCachedTexture* lm = (Surface.LightMap && !(polyFlags & PF_Unlit)) ? textures.GetTexture(Surface.LightMap, false) : nullptr;
-	SoftCachedTexture* fog = (Surface.FogMap && Surface.FogMap->NumMips > 0 && !Surface.FogMap->Mips[0].Data.empty()) ? textures.GetTexture(Surface.FogMap, false) : nullptr;
+	SoftCachedTexture* fog = nullptr;
 
 	vec3 xaxis = Facet.MapCoords.XAxis;
 	vec3 yaxis = Facet.MapCoords.YAxis;

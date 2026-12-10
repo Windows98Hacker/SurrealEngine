@@ -6,6 +6,8 @@
 #include <surrealwidgets/core/widget.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <stdexcept>
 
 GL1RenderDevice::GL1RenderDevice(Widget* viewport)
 {
@@ -14,13 +16,17 @@ GL1RenderDevice::GL1RenderDevice(Widget* viewport)
 	Viewport->MakeGLContextCurrent();
 
 	gl.Initialize(Viewport);
+#ifdef __NetBSD__
+	if (gl.Caps.IsSoftwareGL && !std::getenv("SURREAL_FORCE_GL1"))
+		throw std::runtime_error("Unaccelerated Mesa software GL ('" + gl.Caps.Renderer + "') detected without S3 Savage DRI");
+#endif
 	textures = std::make_unique<GL1TextureManager>(gl);
 
 	CurrentSizeX = std::max(1, Viewport->GetNativePixelWidth());
 	CurrentSizeY = std::max(1, Viewport->GetNativePixelHeight());
 
 	glShadeModel(GL_SMOOTH);
-	glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
+	glHint(GL_PERSPECTIVE_CORRECTION_HINT, gl.Caps.IsSavageGPU ? GL_FASTEST : GL_NICEST);
 	glDisable(GL_LIGHTING);
 	glDisable(GL_FOG);
 }
@@ -83,6 +89,11 @@ void GL1RenderDevice::Lock(vec4 InFlashScale, vec4 InFlashFog, vec4 ScreenClear,
 	glClear(clearMask);
 
 	StencilRef = 0;
+	BoundTex[0] = 0;
+	BoundTex[1] = 0;
+	UnitEnabled[0] = false;
+	UnitEnabled[1] = false;
+	ActiveUnit = 0;
 	if (gl.Caps.StencilBits > 0)
 	{
 		glStencilFunc(GL_EQUAL, 0, 0xff);
@@ -112,44 +123,70 @@ void GL1RenderDevice::Unlock(bool Blit)
 
 void GL1RenderDevice::BindTextureUnit(int unit, GL1CachedTexture* tex, bool noSmooth, bool clamp)
 {
-	if (unit > 0)
+	if (unit < 0 || unit > 1)
+		return;
+	if (unit > 0 && !gl.ActiveTextureARB)
+		return;
+
+	if (textures->ConsumeTextureBoundFlag())
 	{
-		if (!gl.ActiveTextureARB)
-			return;
+		BoundTex[0] = 0;
+		BoundTex[1] = 0;
+	}
+
+	if (ActiveUnit != unit && gl.ActiveTextureARB)
+	{
 		gl.ActiveTextureARB(GL_TEXTURE0_ARB + unit);
+		ActiveUnit = unit;
 	}
-	else if (gl.ActiveTextureARB)
+
+	if (!UnitEnabled[unit])
 	{
-		gl.ActiveTextureARB(GL_TEXTURE0_ARB);
+		glEnable(GL_TEXTURE_2D);
+		UnitEnabled[unit] = true;
 	}
 
-	glEnable(GL_TEXTURE_2D);
-	glBindTexture(GL_TEXTURE_2D, tex ? tex->TextureID : textures->GetNullTexture()->TextureID);
+	GL1CachedTexture* targetTex = tex ? tex : textures->GetNullTexture();
+	GLuint texID = targetTex->TextureID;
+	if (BoundTex[unit] != texID)
+	{
+		glBindTexture(GL_TEXTURE_2D, texID);
+		BoundTex[unit] = texID;
+	}
 
-	bool hasMips = tex && tex->HasMipmaps;
+	bool hasMips = targetTex->HasMipmaps;
 	GLint minFilter = hasMips ? (noSmooth ? GL_NEAREST_MIPMAP_NEAREST : GL_LINEAR_MIPMAP_NEAREST) : (noSmooth ? GL_NEAREST : GL_LINEAR);
 	GLint magFilter = noSmooth ? GL_NEAREST : GL_LINEAR;
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter);
+	GLint wrap = (clamp || targetTex->IsNPOT) ? (gl.Caps.HasClampToEdge ? GL_CLAMP_TO_EDGE : GL_CLAMP) : GL_REPEAT;
 
-	GLint wrap = (clamp || (tex && tex->IsNPOT)) ? (gl.Caps.HasClampToEdge ? GL_CLAMP_TO_EDGE : GL_CLAMP) : GL_REPEAT;
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+	if (targetTex->AppliedMinFilter != minFilter || targetTex->AppliedMagFilter != magFilter || targetTex->AppliedWrap != wrap)
+	{
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, minFilter);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, magFilter);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+		targetTex->AppliedMinFilter = minFilter;
+		targetTex->AppliedMagFilter = magFilter;
+		targetTex->AppliedWrap = wrap;
+	}
 }
 
 void GL1RenderDevice::DisableTextureUnit(int unit)
 {
-	if (unit > 0)
+	if (unit < 0 || unit > 1)
+		return;
+	if (unit > 0 && !gl.ActiveTextureARB)
+		return;
+	if (!UnitEnabled[unit])
+		return;
+
+	if (ActiveUnit != unit && gl.ActiveTextureARB)
 	{
-		if (!gl.ActiveTextureARB)
-			return;
 		gl.ActiveTextureARB(GL_TEXTURE0_ARB + unit);
-	}
-	else if (gl.ActiveTextureARB)
-	{
-		gl.ActiveTextureARB(GL_TEXTURE0_ARB);
+		ActiveUnit = unit;
 	}
 	glDisable(GL_TEXTURE_2D);
+	UnitEnabled[unit] = false;
 }
 
 void GL1RenderDevice::ResetTexEnv()
@@ -158,20 +195,27 @@ void GL1RenderDevice::ResetTexEnv()
 	{
 		if (gl.Caps.MaxTextureUnits >= 2)
 		{
-			gl.ActiveTextureARB(GL_TEXTURE1_ARB);
+			if (ActiveUnit != 1)
+				gl.ActiveTextureARB(GL_TEXTURE1_ARB);
 			glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 		}
 		gl.ActiveTextureARB(GL_TEXTURE0_ARB);
+		ActiveUnit = 0;
 	}
 	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 }
 
 void GL1RenderDevice::SetupMultitextureLightmap()
 {
-	gl.ActiveTextureARB(GL_TEXTURE0_ARB);
+	if (ActiveUnit != 0)
+	{
+		gl.ActiveTextureARB(GL_TEXTURE0_ARB);
+		ActiveUnit = 0;
+	}
 	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 
 	gl.ActiveTextureARB(GL_TEXTURE1_ARB);
+	ActiveUnit = 1;
 	glTexEnvi(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE_ARB);
 	glTexEnvi(GL_TEXTURE_ENV, GL_COMBINE_RGB_ARB, GL_MODULATE);
 	glTexEnvi(GL_TEXTURE_ENV, GL_SOURCE0_RGB_ARB, GL_PREVIOUS_ARB);
@@ -180,6 +224,7 @@ void GL1RenderDevice::SetupMultitextureLightmap()
 	glTexEnvi(GL_TEXTURE_ENV, GL_OPERAND1_RGB_ARB, GL_SRC_COLOR);
 	glTexEnvf(GL_TEXTURE_ENV, GL_RGB_SCALE_ARB, (LightMode == 1) ? 1.0f : 2.0f);
 	gl.ActiveTextureARB(GL_TEXTURE0_ARB);
+	ActiveUnit = 0;
 }
 
 void GL1RenderDevice::ApplyPolyFlags(uint32_t polyFlags, bool isTile)

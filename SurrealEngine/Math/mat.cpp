@@ -2,8 +2,8 @@
 #include "Precomp.h"
 #include "mat.h"
 #include <cmath>
-#ifndef NOSSE
-#include <emmintrin.h>
+#ifdef USE_SSE1
+#include <xmmintrin.h>
 #endif
 #include <string.h>
 
@@ -198,6 +198,22 @@ mat4 mat4::mirror(vec3 normal)
 
 mat4 mat4::operator*(const mat4 &mult) const
 {
+#ifdef USE_SSE1
+	mat4 result;
+	__m128 c0 = _mm_loadu_ps(matrix);
+	__m128 c1 = _mm_loadu_ps(matrix + 4);
+	__m128 c2 = _mm_loadu_ps(matrix + 8);
+	__m128 c3 = _mm_loadu_ps(matrix + 12);
+	for (int y = 0; y < 4; y++)
+	{
+		const float* col = mult.matrix + y * 4;
+		__m128 r = _mm_add_ps(
+			_mm_add_ps(_mm_mul_ps(c0, _mm_set1_ps(col[0])), _mm_mul_ps(c1, _mm_set1_ps(col[1]))),
+			_mm_add_ps(_mm_mul_ps(c2, _mm_set1_ps(col[2])), _mm_mul_ps(c3, _mm_set1_ps(col[3]))));
+		_mm_storeu_ps(result.matrix + y * 4, r);
+	}
+	return result;
+#else
 	mat4 result;
 	for (int x = 0; x < 4; x++)
 	{
@@ -211,11 +227,12 @@ mat4 mat4::operator*(const mat4 &mult) const
 		}
 	}
 	return result;
+#endif
 }
 
 vec4 mat4::operator*(const vec4 &v) const
 {
-#ifdef NOSSE
+#ifndef USE_SSE1
 	vec4 result;
 	result.x = matrix[0 * 4 + 0] * v.x + matrix[1 * 4 + 0] * v.y + matrix[2 * 4 + 0] * v.z + matrix[3 * 4 + 0] * v.w;
 	result.y = matrix[0 * 4 + 1] * v.x + matrix[1 * 4 + 1] * v.y + matrix[2 * 4 + 1] * v.z + matrix[3 * 4 + 1] * v.w;

@@ -88,9 +88,15 @@ If `savage` fails to initialize on your display mode, change `Driver "savage"` t
 ## Running
 
 ```sh
-# Use CPU Software renderer (recommended on stock NetBSD 11.1 without DRI1):
+# Use CPU Software renderer (recommended default on NetBSD 11.1; automatically uses 2x pixel doubling above 640x480 + MIT-SHM):
 ./SurrealEngine --renderer=software /path/to/UnrealTournament
 
-# Use OpenGL 1.2/1.3 GLX renderer (if Mesa Amber / savage_dri is configured):
+# Override internal render scale (1 = full native resolution, 2 = 2x pixel-doubled):
+./SurrealEngine --renderer=software --scale=1 /path/to/UnrealTournament
+
+# Use OpenGL 1.2/1.3 GLX renderer (automatically falls back to Software if Mesa softpipe/llvmpipe is detected without DRI):
 ./SurrealEngine --renderer=opengl1 /path/to/UnrealTournament
+
+# Force Mesa software GLX for debugging:
+SURREAL_FORCE_GL1=1 ./SurrealEngine --renderer=opengl1 /path/to/UnrealTournament
 ```

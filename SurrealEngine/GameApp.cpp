@@ -23,7 +23,7 @@ int GameApp::main(Array<std::string> args)
 
 	if (commandline->HasArg("-h", "--help"))
 	{
-		std::cout << "SurrealEngine [--url=<mapname>] [--engineversion=X] [--renderer=<software|opengl1|opengl|vulkan|d3d11>] [Path to game folder]\n";
+		std::cout << "SurrealEngine [--url=<mapname>] [--engineversion=X] [--renderer=<software|opengl1|opengl|vulkan|d3d11>] [--scale=<1|2|4>] [Path to game folder]\n";
 		return 0;
 	}
 
@@ -50,6 +50,13 @@ int GameApp::main(Array<std::string> args)
 				settings.RenderDevice.Type = RenderDeviceType::Vulkan;
 			else if (r == "d3d11")
 				settings.RenderDevice.Type = RenderDeviceType::D3D11;
+		}
+
+		if (commandline->HasArg("-s", "--scale"))
+		{
+			int scaleVal = commandline->GetArgInt("-s", "--scale", 0);
+			if (scaleVal >= 1 && scaleVal <= 4)
+				LauncherSettings::Get().RenderDevice.RenderScale = scaleVal;
 		}
 
 		int selectedGameIndex = LauncherWindow::ExecModal();

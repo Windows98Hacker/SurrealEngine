@@ -443,6 +443,10 @@ public:
 		// TODO: log param defaults to std::clog, do we want to keep it that way?
 		module = std::make_unique<openmpt::module>(data, size);
 
+#if defined(__NetBSD__) || defined(NOSSE)
+		module->set_render_param(openmpt::module::RENDER_INTERPOLATIONFILTER_LENGTH, 2);
+#endif
+
 		subsong = clamp(subsong, 0, module->get_num_subsongs() - 1);
 		if (subsong != 0)
 			module->select_subsong(subsong);
@@ -458,7 +462,11 @@ public:
 
 	int GetFrequency() override
 	{
+#if defined(__NetBSD__) || defined(NOSSE)
+		return 22050;
+#else
 		return 44100;
+#endif
 	}
 
 	int GetChannels() override
@@ -533,6 +541,119 @@ std::unique_ptr<AudioSource> AudioSource::TryCreateFromFile(const std::string& F
 	}
 	return nullptr;
 }
+
+class FastLinearResampleAudioSource : public AudioSource
+{
+public:
+	FastLinearResampleAudioSource(int targetFrequency, std::unique_ptr<AudioSource> audiosource)
+		: targetFrequency(targetFrequency), source(std::move(audiosource))
+	{
+		srcFrequency = std::max(1, source->GetFrequency());
+		channels = std::max(1, source->GetChannels());
+		step = static_cast<double>(srcFrequency) / static_cast<double>(std::max(1, targetFrequency));
+		inChunkFrames = 2048;
+		inBuffer.resize(static_cast<size_t>(inChunkFrames) * static_cast<size_t>(channels));
+	}
+
+	int GetFrequency() override { return targetFrequency; }
+	int GetChannels() override { return channels; }
+
+	int GetSamples() override
+	{
+		return static_cast<int>(static_cast<int64_t>(source->GetSamples()) * targetFrequency / srcFrequency);
+	}
+
+	void SeekToSample(uint64_t position) override
+	{
+		source->SeekToSample(position * static_cast<uint64_t>(srcFrequency) / static_cast<uint64_t>(std::max(1, targetFrequency)));
+		bufferedFrames = 0;
+		srcPos = 0.0;
+		endOfData = false;
+	}
+
+	size_t ReadSamples(float* output, size_t samples) override
+	{
+		size_t outFramesRequested = samples / static_cast<size_t>(channels);
+		size_t outFramesWritten = 0;
+
+		while (outFramesWritten < outFramesRequested)
+		{
+			size_t idx0 = static_cast<size_t>(srcPos);
+			while (idx0 + 1 >= bufferedFrames && !endOfData)
+			{
+				if (!Refill())
+					break;
+				idx0 = static_cast<size_t>(srcPos);
+			}
+
+			if (idx0 >= bufferedFrames)
+				break;
+
+			size_t idx1 = (idx0 + 1 < bufferedFrames) ? (idx0 + 1) : idx0;
+			float frac = static_cast<float>(srcPos - static_cast<double>(idx0));
+			float invFrac = 1.0f - frac;
+
+			const float* s0 = inBuffer.data() + idx0 * static_cast<size_t>(channels);
+			const float* s1 = inBuffer.data() + idx1 * static_cast<size_t>(channels);
+			float* dst = output + outFramesWritten * static_cast<size_t>(channels);
+			for (int c = 0; c < channels; c++)
+				dst[c] = s0[c] * invFrac + s1[c] * frac;
+
+			outFramesWritten++;
+			srcPos += step;
+		}
+
+		return outFramesWritten * static_cast<size_t>(channels);
+	}
+
+private:
+	bool Refill()
+	{
+		size_t consume = static_cast<size_t>(srcPos);
+		if (consume > bufferedFrames)
+			consume = bufferedFrames;
+
+		if (consume > 0)
+		{
+			size_t remain = bufferedFrames - consume;
+			if (remain > 0)
+			{
+				std::memmove(
+					inBuffer.data(),
+					inBuffer.data() + consume * static_cast<size_t>(channels),
+					remain * static_cast<size_t>(channels) * sizeof(float));
+			}
+			bufferedFrames = remain;
+			srcPos -= static_cast<double>(consume);
+		}
+
+		size_t roomFrames = inBuffer.size() / static_cast<size_t>(channels) - bufferedFrames;
+		if (roomFrames == 0)
+			return true;
+
+		size_t readSamples = source->ReadSamples(
+			inBuffer.data() + bufferedFrames * static_cast<size_t>(channels),
+			roomFrames * static_cast<size_t>(channels));
+		if (readSamples == 0)
+		{
+			endOfData = true;
+			return false;
+		}
+		bufferedFrames += readSamples / static_cast<size_t>(channels);
+		return true;
+	}
+
+	int targetFrequency = 22050;
+	int srcFrequency = 22050;
+	int channels = 2;
+	double step = 1.0;
+	double srcPos = 0.0;
+	size_t inChunkFrames = 2048;
+	size_t bufferedFrames = 0;
+	bool endOfData = false;
+	std::vector<float> inBuffer;
+	std::unique_ptr<AudioSource> source;
+};
 
 class ResampleAudioSource : public AudioSource
 {
@@ -661,5 +782,9 @@ public:
 
 std::unique_ptr<AudioSource> AudioSource::CreateResampler(int targetFrequency, std::unique_ptr<AudioSource> source)
 {
+#if defined(__NetBSD__) || defined(NOSSE)
+	return std::make_unique<FastLinearResampleAudioSource>(targetFrequency, std::move(source));
+#else
 	return std::make_unique<ResampleAudioSource>(targetFrequency, std::move(source));
+#endif
 }

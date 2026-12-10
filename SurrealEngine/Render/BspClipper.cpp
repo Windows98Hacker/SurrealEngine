@@ -3,8 +3,8 @@
 #include "BspClipper.h"
 #include "Math/bbox.h"
 
-#ifndef NOSSE
-#include <immintrin.h>
+#ifdef USE_SSE1
+#include <xmmintrin.h>
 #endif
 
 BspClipper::BspClipper()
@@ -296,7 +296,7 @@ bool BspClipper::DrawTriangle(const ShadedVertex* const* vert, bool solid, bool 
 	float viewport_width = (float)ViewportWidth;
 	float viewport_height = (float)ViewportHeight;
 
-#ifdef NOSSE
+#ifndef USE_SSE1
 	// Map to 2D viewport:
 	for (int j = 0; j < numclipvert; j++)
 	{
@@ -405,7 +405,7 @@ int BspClipper::ClipEdge(const ShadedVertex* const* verts)
 
 	// halfspace clip distances
 	static const int numclipdistances = 6; // 9;
-#ifdef NOSSE
+#ifndef USE_SSE1
 	float clipdistance[numclipdistances * 3];
 	bool needsclipping = false;
 	float* clipd = clipdistance;
@@ -492,7 +492,7 @@ int BspClipper::ClipEdge(const ShadedVertex* const* verts)
 		for (int i = 0; i < inputverts; i++)
 		{
 			int j = (i + 1) % inputverts;
-#ifdef NOSSE
+#ifndef USE_SSE1
 			float clipdistance1 =
 				clipdistance[0 * numclipdistances + p] * input[i * 3 + 0] +
 				clipdistance[1 * numclipdistances + p] * input[i * 3 + 1] +

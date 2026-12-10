@@ -4,6 +4,9 @@
 #include "Packages/Engine/Resources/Level/UModel.h"
 #include <algorithm>
 #include <cstring>
+#ifdef USE_SSE1
+#include <xmmintrin.h>
+#endif
 
 GL1TextureManager::GL1TextureManager(const GL1Functions& gl) : gl(gl)
 {
@@ -307,6 +310,7 @@ GL1CachedTexture* GL1TextureManager::GetTexture(TextureInfo* info, bool masked)
 		glGenTextures(1, &entry.Tex.TextureID);
 
 		UploadTexture(entry.Tex, *info, masked);
+		textureBoundExternally = true;
 
 		lruList.push_front(entry);
 		cacheMap[key] = lruList.begin();
@@ -318,7 +322,9 @@ GL1CachedTexture* GL1TextureManager::GetTexture(TextureInfo* info, bool masked)
 		if (info->bRealtimeChanged)
 		{
 			info->bRealtimeChanged = false;
-			UploadTexture(it->second->Tex, *info, masked);
+			if (!TrySubImageUpdate(it->second->Tex, *info, masked))
+				UploadTexture(it->second->Tex, *info, masked);
+			textureBoundExternally = true;
 		}
 	}
 
@@ -381,7 +387,106 @@ void GL1TextureManager::UpdateTextureRect(TextureInfo* info, int x, int y, int w
 	glBindTexture(GL_TEXTURE_2D, tex.TextureID);
 	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
 	glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, uploadScratch.data());
+	textureBoundExternally = true;
 	info->bRealtimeChanged = false;
+}
+
+void GL1TextureManager::DecodeMipToRGBA8(const TextureInfo& info, const UnrealMipmap& mip, bool masked, std::vector<TextureColor>& out)
+{
+	int srcW = std::max(1, mip.Width);
+	int srcH = std::max(1, mip.Height);
+	size_t count = static_cast<size_t>(srcW) * static_cast<size_t>(srcH);
+	out.resize(count);
+
+	switch (info.Format)
+	{
+	case TextureFormat::P8:
+		ExpandP8ToRGBA8(mip.Data.data(), srcW, srcH, srcW, info.Palette, masked, out.data());
+		break;
+	case TextureFormat::BGRA8_LM:
+		ConvertBGRA8LMToRGBA8(reinterpret_cast<const TextureColor*>(mip.Data.data()), srcW, srcH, srcW, out.data());
+		break;
+	case TextureFormat::BGRA8:
+		CopyBGRA8ToRGBA8(reinterpret_cast<const TextureColor*>(mip.Data.data()), srcW, srcH, srcW, out.data());
+		break;
+	case TextureFormat::RGB8:
+	{
+		const uint8_t* src = mip.Data.data();
+		for (size_t i = 0; i < count; i++)
+			out[i] = TextureColor(src[i * 3 + 0], src[i * 3 + 1], src[i * 3 + 2], 255);
+		break;
+	}
+	case TextureFormat::R5G6B5:
+	{
+		const uint16_t* src = reinterpret_cast<const uint16_t*>(mip.Data.data());
+		for (size_t i = 0; i < count; i++)
+		{
+			uint16_t p = src[i];
+			out[i] = TextureColor(
+				static_cast<uint8_t>(((p >> 11) & 0x1f) * 255 / 31),
+				static_cast<uint8_t>(((p >> 5) & 0x3f) * 255 / 63),
+				static_cast<uint8_t>((p & 0x1f) * 255 / 31),
+				255);
+		}
+		break;
+	}
+	case TextureFormat::RGBA32_F:
+	{
+		const float* src = reinterpret_cast<const float*>(mip.Data.data());
+#ifdef USE_SSE1
+		__m128 scale255 = _mm_set1_ps(255.0f);
+		__m128 zero = _mm_setzero_ps();
+		for (size_t i = 0; i < count; i++)
+		{
+			__m128 v = _mm_mul_ps(_mm_loadu_ps(src + i * 4), scale255);
+			v = _mm_min_ps(_mm_max_ps(v, zero), scale255);
+			uint8_t r = static_cast<uint8_t>(_mm_cvtt_ss2si(v));
+			uint8_t g = static_cast<uint8_t>(_mm_cvtt_ss2si(_mm_shuffle_ps(v, v, _MM_SHUFFLE(1, 1, 1, 1))));
+			uint8_t b = static_cast<uint8_t>(_mm_cvtt_ss2si(_mm_shuffle_ps(v, v, _MM_SHUFFLE(2, 2, 2, 2))));
+			uint8_t a = static_cast<uint8_t>(_mm_cvtt_ss2si(_mm_shuffle_ps(v, v, _MM_SHUFFLE(3, 3, 3, 3))));
+			out[i] = TextureColor(r, g, b, a);
+		}
+#else
+		for (size_t i = 0; i < count; i++)
+		{
+			out[i] = TextureColor(
+				static_cast<uint8_t>(std::clamp(src[i * 4 + 0] * 255.0f, 0.0f, 255.0f)),
+				static_cast<uint8_t>(std::clamp(src[i * 4 + 1] * 255.0f, 0.0f, 255.0f)),
+				static_cast<uint8_t>(std::clamp(src[i * 4 + 2] * 255.0f, 0.0f, 255.0f)),
+				static_cast<uint8_t>(std::clamp(src[i * 4 + 3] * 255.0f, 0.0f, 255.0f)));
+		}
+#endif
+		break;
+	}
+	case TextureFormat::BC1:
+		DecompressBC1Image(mip.Data.data(), srcW, srcH, out);
+		break;
+	default:
+		std::memset(out.data(), 0xff, count * 4);
+		break;
+	}
+}
+
+bool GL1TextureManager::TrySubImageUpdate(GL1CachedTexture& tex, const TextureInfo& info, bool masked)
+{
+	if (tex.TextureID == 0 || tex.IsNPOT || tex.HasMipmaps || info.NumMips < 1 || !info.Mips || info.Mips[0].Data.empty())
+		return false;
+
+	const UnrealMipmap& mip0 = info.Mips[0];
+	if (mip0.Width != tex.OrigWidth || mip0.Height != tex.OrigHeight)
+		return false;
+
+	if (info.Format != TextureFormat::P8 &&
+		info.Format != TextureFormat::BGRA8_LM &&
+		info.Format != TextureFormat::BGRA8 &&
+		info.Format != TextureFormat::RGBA32_F)
+		return false;
+
+	DecodeMipToRGBA8(info, mip0, masked, uploadScratch);
+	glBindTexture(GL_TEXTURE_2D, tex.TextureID);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, tex.OrigWidth, tex.OrigHeight, GL_RGBA, GL_UNSIGNED_BYTE, uploadScratch.data());
+	return true;
 }
 
 void GL1TextureManager::UploadTexture(GL1CachedTexture& tex, const TextureInfo& info, bool masked)
@@ -463,63 +568,7 @@ void GL1TextureManager::UploadTexture(GL1CachedTexture& tex, const TextureInfo& 
 	}
 
 	std::vector<TextureColor> decoded;
-	size_t count = static_cast<size_t>(srcW) * static_cast<size_t>(srcH);
-	decoded.resize(count);
-
-	switch (info.Format)
-	{
-	case TextureFormat::P8:
-		ExpandP8ToRGBA8(mip.Data.data(), srcW, srcH, srcW, info.Palette, masked, decoded.data());
-		break;
-	case TextureFormat::BGRA8_LM:
-		ConvertBGRA8LMToRGBA8(reinterpret_cast<const TextureColor*>(mip.Data.data()), srcW, srcH, srcW, decoded.data());
-		break;
-	case TextureFormat::BGRA8:
-		CopyBGRA8ToRGBA8(reinterpret_cast<const TextureColor*>(mip.Data.data()), srcW, srcH, srcW, decoded.data());
-		break;
-	case TextureFormat::RGB8:
-	{
-		const uint8_t* src = mip.Data.data();
-		for (size_t i = 0; i < count; i++)
-		{
-			decoded[i] = TextureColor(src[i * 3 + 0], src[i * 3 + 1], src[i * 3 + 2], 255);
-		}
-		break;
-	}
-	case TextureFormat::R5G6B5:
-	{
-		const uint16_t* src = reinterpret_cast<const uint16_t*>(mip.Data.data());
-		for (size_t i = 0; i < count; i++)
-		{
-			uint16_t p = src[i];
-			decoded[i] = TextureColor(
-				static_cast<uint8_t>(((p >> 11) & 0x1f) * 255 / 31),
-				static_cast<uint8_t>(((p >> 5) & 0x3f) * 255 / 63),
-				static_cast<uint8_t>((p & 0x1f) * 255 / 31),
-				255);
-		}
-		break;
-	}
-	case TextureFormat::RGBA32_F:
-	{
-		const float* src = reinterpret_cast<const float*>(mip.Data.data());
-		for (size_t i = 0; i < count; i++)
-		{
-			decoded[i] = TextureColor(
-				static_cast<uint8_t>(std::clamp(src[i * 4 + 0] * 255.0f, 0.0f, 255.0f)),
-				static_cast<uint8_t>(std::clamp(src[i * 4 + 1] * 255.0f, 0.0f, 255.0f)),
-				static_cast<uint8_t>(std::clamp(src[i * 4 + 2] * 255.0f, 0.0f, 255.0f)),
-				static_cast<uint8_t>(std::clamp(src[i * 4 + 3] * 255.0f, 0.0f, 255.0f)));
-		}
-		break;
-	}
-	case TextureFormat::BC1:
-		DecompressBC1Image(mip.Data.data(), srcW, srcH, decoded);
-		break;
-	default:
-		std::memset(decoded.data(), 0xff, count * 4);
-		break;
-	}
+	DecodeMipToRGBA8(info, mip, masked, decoded);
 
 	int curW = srcW;
 	int curH = srcH;
@@ -610,6 +659,9 @@ void GL1TextureManager::UploadTexture(GL1CachedTexture& tex, const TextureInfo& 
 	tex.UScaleFactor = npot ? (static_cast<float>(curW) / static_cast<float>(potW)) : 1.0f;
 	tex.VScaleFactor = npot ? (static_cast<float>(curH) / static_cast<float>(potH)) : 1.0f;
 	tex.IsNPOT = npot;
+	tex.AppliedMinFilter = 0;
+	tex.AppliedMagFilter = 0;
+	tex.AppliedWrap = 0;
 	tex.VRAMBytes = vram;
 	currentVRAMBytes += vram;
 }

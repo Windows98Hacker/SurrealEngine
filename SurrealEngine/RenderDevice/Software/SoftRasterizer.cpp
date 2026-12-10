@@ -11,6 +11,43 @@
 #include <xmmintrin.h>
 #endif
 
+static inline int FastFloatToInt(float v)
+{
+#ifdef USE_SSE1
+	return _mm_cvtt_ss2si(_mm_set_ss(v));
+#else
+	return static_cast<int>(v);
+#endif
+}
+
+static inline int FastCeilHalf(float v)
+{
+	float x = v - 0.5f;
+	int i = FastFloatToInt(x);
+	return (static_cast<float>(i) < x) ? (i + 1) : i;
+}
+
+static inline float FastRecip(float v)
+{
+#ifdef USE_SSE1
+	__m128 x = _mm_set_ss(v);
+	__m128 r = _mm_rcp_ss(x);
+	__m128 two = _mm_set_ss(2.0f);
+	r = _mm_mul_ss(r, _mm_sub_ss(two, _mm_mul_ss(x, r)));
+	return _mm_cvtss_f32(r);
+#else
+	return 1.0f / v;
+#endif
+}
+
+static constexpr float kInvRunTable[17] = {
+	1.0f,
+	1.0f / 1.0f, 1.0f / 2.0f, 1.0f / 3.0f, 1.0f / 4.0f,
+	1.0f / 5.0f, 1.0f / 6.0f, 1.0f / 7.0f, 1.0f / 8.0f,
+	1.0f / 9.0f, 1.0f / 10.0f, 1.0f / 11.0f, 1.0f / 12.0f,
+	1.0f / 13.0f, 1.0f / 14.0f, 1.0f / 15.0f, 1.0f / 16.0f
+};
+
 SoftRasterizer::SoftRasterizer() = default;
 
 SoftRasterizer::~SoftRasterizer()
@@ -360,22 +397,36 @@ void SoftRasterizer::RasterizeTriangle(
 		area2 = -area2;
 	}
 
-	int minX = std::max(ViewX0, static_cast<int>(std::floor(std::min({ a->X, b->X, c->X }))));
-	int maxX = std::min(ViewX1 - 1, static_cast<int>(std::ceil(std::max({ a->X, b->X, c->X }))));
-	int minY = std::max(ViewY0, static_cast<int>(std::floor(std::min({ a->Y, b->Y, c->Y }))));
-	int maxY = std::min(ViewY1 - 1, static_cast<int>(std::ceil(std::max({ a->Y, b->Y, c->Y }))));
-	if (minX > maxX || minY > maxY)
+	const SoftScreenVertex* vTop = a;
+	const SoftScreenVertex* vMid = b;
+	const SoftScreenVertex* vBot = c;
+	if (vMid->Y < vTop->Y) std::swap(vTop, vMid);
+	if (vBot->Y < vTop->Y) std::swap(vTop, vBot);
+	if (vBot->Y < vMid->Y) std::swap(vMid, vBot);
+
+	float dyLong = vBot->Y - vTop->Y;
+	if (dyLong <= 1e-6f)
 		return;
 
-	float invArea = 1.0f / area2;
+	int triMinY = std::max(ViewY0, FastCeilHalf(vTop->Y));
+	int triMaxY = std::min(ViewY1 - 1, FastCeilHalf(vBot->Y) - 1);
+	if (triMinY > triMaxY)
+		return;
+
+	float minXf = std::min({ a->X, b->X, c->X });
+	float maxXf = std::max({ a->X, b->X, c->X });
+	if (maxXf <= static_cast<float>(ViewX0) || minXf >= static_cast<float>(ViewX1))
+		return;
+
+	float invArea = FastRecip(area2);
 
 	// Choose mipmap level based on texel area vs screen area
 	int mipIndex = 0;
 	if (diffuse && diffuse->Mips.size() > 1)
 	{
-		float w0 = 1.0f / std::max(a->InvW, 1e-6f);
-		float w1 = 1.0f / std::max(b->InvW, 1e-6f);
-		float w2 = 1.0f / std::max(c->InvW, 1e-6f);
+		float w0 = FastRecip(std::max(a->InvW, 1e-6f));
+		float w1 = FastRecip(std::max(b->InvW, 1e-6f));
+		float w2 = FastRecip(std::max(c->InvW, 1e-6f));
 		float u0 = a->U0 * w0 * diffuse->Width, v0 = a->V0 * w0 * diffuse->Height;
 		float u1 = b->U0 * w1 * diffuse->Width, v1 = b->V0 * w1 * diffuse->Height;
 		float u2 = c->U0 * w2 * diffuse->Width, v2 = c->V0 * w2 * diffuse->Height;
@@ -391,14 +442,6 @@ void SoftRasterizer::RasterizeTriangle(
 	static const SoftMipLevel fallbackMip;
 	const SoftMipLevel& diffMip = (diffuse && !diffuse->Mips.empty()) ? diffuse->Mips[mipIndex] : fallbackMip;
 	const SoftMipLevel* lmMip = (lightmap && !lightmap->Mips.empty()) ? &lightmap->Mips[0] : nullptr;
-
-	// Edge equations (evaluated at pixel centers x + 0.5, y + 0.5)
-	auto edgeDx = [](const SoftScreenVertex* p0, const SoftScreenVertex* p1) { return p0->Y - p1->Y; };
-	auto edgeDy = [](const SoftScreenVertex* p0, const SoftScreenVertex* p1) { return p1->X - p0->X; };
-
-	float e0dx = edgeDx(b, c), e0dy = edgeDy(b, c);
-	float e1dx = edgeDx(c, a), e1dy = edgeDy(c, a);
-	float e2dx = edgeDx(a, b), e2dy = edgeDy(a, b);
 
 	// Attribute gradients across screen space
 	auto gradX = [&](float va, float vb, float vc)
@@ -430,183 +473,288 @@ void SoftRasterizer::RasterizeTriangle(
 		dbdx = gradX(a->B, b->B, c->B); dbdy = gradY(a->B, b->B, c->B);
 	}
 
-	float startX = static_cast<float>(minX) + 0.5f;
-	float startY = static_cast<float>(minY) + 0.5f;
-
-	float rowE0 = (b->X - startX) * (c->Y - startY) - (b->Y - startY) * (c->X - startX);
-	float rowE1 = (c->X - startX) * (a->Y - startY) - (c->Y - startY) * (a->X - startX);
-	float rowE2 = (a->X - startX) * (b->Y - startY) - (a->Y - startY) * (b->X - startX);
-
-	float dx0 = startX - a->X;
-	float dy0 = startY - a->Y;
-
-	float rowZ = a->Z + dzdx * dx0 + dzdy * dy0;
-	float rowW = a->InvW + dwdx * dx0 + dwdy * dy0;
-	float rowU = a->U0 + dudx * dx0 + dudy * dy0;
-	float rowV = a->V0 + dvdx * dx0 + dvdy * dy0;
-	float rowLU = lmMip ? (a->U1 + dludx * dx0 + dludy * dy0) : 0.0f;
-	float rowLV = lmMip ? (a->V1 + dlvdx * dx0 + dlvdy * dy0) : 0.0f;
-	float rowR = gouraudLit ? (a->R + drdx * dx0 + drdy * dy0) : 1.0f;
-	float rowG = gouraudLit ? (a->G + dgdx * dx0 + dgdy * dy0) : 1.0f;
-	float rowB = gouraudLit ? (a->B + dbdx * dx0 + dbdy * dy0) : 1.0f;
-
 	bool writeColor = !(polyFlags & PF_Invisible);
 	bool writeDepth = !!(polyFlags & PF_Occlude);
 	bool alphaTest = !!(polyFlags & PF_Masked);
 	bool needsBlend = !!(polyFlags & (PF_Translucent | PF_Modulated | PF_Highlighted));
 	int actorScale256 = actorBrighter ? 384 : 256;
+	float gouraudFixedScale = static_cast<float>(actorScale256 * 256);
+	int32_t drFixed = gouraudLit ? FastFloatToInt(drdx * gouraudFixedScale) : 0;
+	int32_t dgFixed = gouraudLit ? FastFloatToInt(dgdx * gouraudFixedScale) : 0;
+	int32_t dbFixed = gouraudLit ? FastFloatToInt(dbdx * gouraudFixedScale) : 0;
 
 	float diffScaleU = static_cast<float>(diffMip.Width);
 	float diffScaleV = static_cast<float>(diffMip.Height);
 	float lmScaleU = lmMip ? static_cast<float>(lmMip->Width) : 1.0f;
 	float lmScaleV = lmMip ? static_cast<float>(lmMip->Height) : 1.0f;
 
-	for (int y = minY; y <= maxY; y++)
+	const uint32_t* diffPixels = diffMip.Pixels.data();
+	const int diffWidth = diffMip.Width;
+	const int diffUMask = diffMip.UMask;
+	const int diffVMask = diffMip.VMask;
+	const uint32_t* lmPixels = lmMip ? lmMip->Pixels.data() : nullptr;
+	const int lmWidth = lmMip ? lmMip->Width : 1;
+	const int lmUMask = lmMip ? lmMip->UMask : 0;
+	const int lmVMask = lmMip ? lmMip->VMask : 0;
+	const int lmShift = lightmapOneX ? 8 : 7;
+
+	const bool fastOpaquePOT = !alphaTest && !needsBlend && writeColor && writeDepth && diffMip.IsPOT;
+	const bool fastLM = fastOpaquePOT && lmMip && lmMip->IsPOT;
+	const bool fastGouraud = fastOpaquePOT && !lmMip && gouraudLit;
+	const bool fastUnlit = fastOpaquePOT && !lmMip && !gouraudLit;
+
+	auto rasterizeHalf = [&](int yStart, int yEnd, float xLStart, float yLRef, float dxLdy, float xRStart, float yRRef, float dxRdy)
 	{
-		float e0 = rowE0;
-		float e1 = rowE1;
-		float e2 = rowE2;
+		int y0 = std::max(triMinY, yStart);
+		int y1 = std::min(triMaxY, yEnd);
+		if (y0 > y1)
+			return;
 
-		// Find horizontal span inside triangle
-		int spanStart = -1;
-		int spanEnd = -1;
-		for (int x = minX; x <= maxX; x++)
+		float fy0 = static_cast<float>(y0) + 0.5f;
+		float xL = xLStart + (fy0 - yLRef) * dxLdy;
+		float xR = xRStart + (fy0 - yRRef) * dxRdy;
+
+		float dy0 = fy0 - a->Y;
+		float rowZBase = a->Z + dzdy * dy0;
+		float rowWBase = a->InvW + dwdy * dy0;
+		float rowUBase = a->U0 + dudy * dy0;
+		float rowVBase = a->V0 + dvdy * dy0;
+		float rowLUBase = lmMip ? (a->U1 + dludy * dy0) : 0.0f;
+		float rowLVBase = lmMip ? (a->V1 + dlvdy * dy0) : 0.0f;
+		float rowRBase = gouraudLit ? (a->R + drdy * dy0) : 1.0f;
+		float rowGBase = gouraudLit ? (a->G + dgdy * dy0) : 1.0f;
+		float rowBBase = gouraudLit ? (a->B + dbdy * dy0) : 1.0f;
+
+		for (int y = y0; y <= y1; y++)
 		{
-			if (e0 >= -1e-4f && e1 >= -1e-4f && e2 >= -1e-4f)
+			if (xR > static_cast<float>(ViewX0) && xL < static_cast<float>(ViewX1) && xL < xR)
 			{
-				if (spanStart < 0)
-					spanStart = x;
-				spanEnd = x;
-			}
-			else if (spanStart >= 0)
-			{
-				break;
-			}
-			e0 += e0dx;
-			e1 += e1dx;
-			e2 += e2dx;
-		}
-
-		if (spanStart >= 0)
-		{
-			float offset = static_cast<float>(spanStart - minX);
-			float z = rowZ + dzdx * offset;
-			float invW = rowW + dwdx * offset;
-			float uow = rowU + dudx * offset;
-			float vow = rowV + dvdx * offset;
-			float luow = rowLU + dludx * offset;
-			float lvow = rowLV + dlvdx * offset;
-			float cr = rowR + drdx * offset;
-			float cg = rowG + dgdx * offset;
-			float cb = rowB + dbdx * offset;
-
-			uint32_t* colorRow = ColorBuffer + static_cast<size_t>(y) * Width;
-			float* depthRow = DepthBuffer + static_cast<size_t>(y) * Width;
-			uint8_t* stencilRow = StencilBuffer + static_cast<size_t>(y) * Width;
-
-			int x = spanStart;
-			while (x <= spanEnd)
-			{
-				int runLen = std::min(16, spanEnd - x + 1);
-				float w0 = 1.0f / std::max(invW, 1e-6f);
-				float uStart = uow * w0 * diffScaleU;
-				float vStart = vow * w0 * diffScaleV;
-				float luStart = luow * w0 * lmScaleU;
-				float lvStart = lvow * w0 * lmScaleV;
-
-				float invWEnd = invW + dwdx * runLen;
-				float w1 = 1.0f / std::max(invWEnd, 1e-6f);
-				float uEnd = (uow + dudx * runLen) * w1 * diffScaleU;
-				float vEnd = (vow + dvdx * runLen) * w1 * diffScaleV;
-				float luEnd = (luow + dludx * runLen) * w1 * lmScaleU;
-				float lvEnd = (lvow + dlvdx * runLen) * w1 * lmScaleV;
-
-				float invRun = 1.0f / static_cast<float>(runLen);
-				int32_t uFixed = static_cast<int32_t>(uStart * 65536.0f);
-				int32_t vFixed = static_cast<int32_t>(vStart * 65536.0f);
-				int32_t duFixed = static_cast<int32_t>((uEnd - uStart) * invRun * 65536.0f);
-				int32_t dvFixed = static_cast<int32_t>((vEnd - vStart) * invRun * 65536.0f);
-
-				int32_t luFixed = static_cast<int32_t>(luStart * 65536.0f);
-				int32_t lvFixed = static_cast<int32_t>(lvStart * 65536.0f);
-				int32_t dluFixed = static_cast<int32_t>((luEnd - luStart) * invRun * 65536.0f);
-				int32_t dlvFixed = static_cast<int32_t>((lvEnd - lvStart) * invRun * 65536.0f);
-
-				for (int k = 0; k < runLen; k++, x++)
+				int spanStart = std::max(ViewX0, FastCeilHalf(xL));
+				int spanEnd = std::min(ViewX1 - 1, FastCeilHalf(xR) - 1);
+				if (spanStart <= spanEnd)
 				{
-					if (stencilRow[x] == StencilRef && z <= depthRow[x])
-					{
-						uint32_t texel = SampleTexture(diffMip, uFixed >> 16, vFixed >> 16);
-						if (!alphaTest || ((texel >> 24) >= 128))
-						{
-							uint32_t outColor = texel;
-							if (lmMip)
-							{
-								uint32_t lm = SampleTexture(*lmMip, luFixed >> 16, lvFixed >> 16);
-								uint32_t tb = outColor & 0xff;
-								uint32_t tg = (outColor >> 8) & 0xff;
-								uint32_t tr = (outColor >> 16) & 0xff;
-								uint32_t lb = lm & 0xff;
-								uint32_t lg = (lm >> 8) & 0xff;
-								uint32_t lr = (lm >> 16) & 0xff;
-								int shift = lightmapOneX ? 8 : 7;
-								uint32_t ob = std::min<uint32_t>((tb * lb) >> shift, 255);
-								uint32_t og = std::min<uint32_t>((tg * lg) >> shift, 255);
-								uint32_t or_ = std::min<uint32_t>((tr * lr) >> shift, 255);
-								outColor = (outColor & 0xff000000u) | (or_ << 16) | (og << 8) | ob;
-							}
-							else if (gouraudLit)
-							{
-								int ir = std::clamp(static_cast<int>(cr * actorScale256), 0, 512);
-								int ig = std::clamp(static_cast<int>(cg * actorScale256), 0, 512);
-								int ib = std::clamp(static_cast<int>(cb * actorScale256), 0, 512);
-								uint32_t ob = std::min<uint32_t>(((outColor & 0xff) * ib) >> 8, 255);
-								uint32_t og = std::min<uint32_t>((((outColor >> 8) & 0xff) * ig) >> 8, 255);
-								uint32_t or_ = std::min<uint32_t>((((outColor >> 16) & 0xff) * ir) >> 8, 255);
-								outColor = (outColor & 0xff000000u) | (or_ << 16) | (og << 8) | ob;
-							}
+					float dx = (static_cast<float>(spanStart) + 0.5f) - a->X;
+					float z = rowZBase + dzdx * dx;
+					float invW = rowWBase + dwdx * dx;
+					float uow = rowUBase + dudx * dx;
+					float vow = rowVBase + dvdx * dx;
+					float luow = rowLUBase + dludx * dx;
+					float lvow = rowLVBase + dlvdx * dx;
+					int32_t rFixed = gouraudLit ? FastFloatToInt((rowRBase + drdx * dx) * gouraudFixedScale) : 0;
+					int32_t gFixed = gouraudLit ? FastFloatToInt((rowGBase + dgdx * dx) * gouraudFixedScale) : 0;
+					int32_t bFixed = gouraudLit ? FastFloatToInt((rowBBase + dbdx * dx) * gouraudFixedScale) : 0;
 
-							if (writeColor)
+					uint32_t* colorRow = ColorBuffer + static_cast<size_t>(y) * Width;
+					float* depthRow = DepthBuffer + static_cast<size_t>(y) * Width;
+					uint8_t* stencilRow = StencilBuffer + static_cast<size_t>(y) * Width;
+
+					int x = spanStart;
+					while (x <= spanEnd)
+					{
+						int runLen = std::min(16, spanEnd - x + 1);
+						float invRun = kInvRunTable[runLen];
+						float w0 = FastRecip(std::max(invW, 1e-6f));
+						float uStart = uow * w0 * diffScaleU;
+						float vStart = vow * w0 * diffScaleV;
+						float luStart = luow * w0 * lmScaleU;
+						float lvStart = lvow * w0 * lmScaleV;
+
+						float invWEnd = invW + dwdx * runLen;
+						float w1 = FastRecip(std::max(invWEnd, 1e-6f));
+						float uEnd = (uow + dudx * runLen) * w1 * diffScaleU;
+						float vEnd = (vow + dvdx * runLen) * w1 * diffScaleV;
+						float luEnd = (luow + dludx * runLen) * w1 * lmScaleU;
+						float lvEnd = (lvow + dlvdx * runLen) * w1 * lmScaleV;
+
+						int32_t uFixed = FastFloatToInt(uStart * 65536.0f);
+						int32_t vFixed = FastFloatToInt(vStart * 65536.0f);
+						int32_t duFixed = FastFloatToInt((uEnd - uStart) * invRun * 65536.0f);
+						int32_t dvFixed = FastFloatToInt((vEnd - vStart) * invRun * 65536.0f);
+
+						int32_t luFixed = FastFloatToInt(luStart * 65536.0f);
+						int32_t lvFixed = FastFloatToInt(lvStart * 65536.0f);
+						int32_t dluFixed = FastFloatToInt((luEnd - luStart) * invRun * 65536.0f);
+						int32_t dlvFixed = FastFloatToInt((lvEnd - lvStart) * invRun * 65536.0f);
+
+						if (fastLM)
+						{
+							for (int k = 0; k < runLen; k++, x++)
 							{
-								colorRow[x] = needsBlend ? BlendPixels(outColor, colorRow[x], polyFlags) : (outColor | 0xff000000u);
-							}
-							if (writeDepth)
-							{
-								depthRow[x] = z;
+								if (stencilRow[x] == StencilRef && z <= depthRow[x])
+								{
+									uint32_t outColor = diffPixels[((vFixed >> 16) & diffVMask) * diffWidth + ((uFixed >> 16) & diffUMask)];
+									uint32_t lm = lmPixels[((lvFixed >> 16) & lmVMask) * lmWidth + ((luFixed >> 16) & lmUMask)];
+									uint32_t ob = ((outColor & 0xff) * (lm & 0xff)) >> lmShift;
+									uint32_t og = (((outColor >> 8) & 0xff) * ((lm >> 8) & 0xff)) >> lmShift;
+									uint32_t or_ = (((outColor >> 16) & 0xff) * ((lm >> 16) & 0xff)) >> lmShift;
+									if (ob > 255) ob = 255;
+									if (og > 255) og = 255;
+									if (or_ > 255) or_ = 255;
+									colorRow[x] = 0xff000000u | (or_ << 16) | (og << 8) | ob;
+									depthRow[x] = z;
+								}
+								z += dzdx;
+								uFixed += duFixed;
+								vFixed += dvFixed;
+								luFixed += dluFixed;
+								lvFixed += dlvFixed;
 							}
 						}
+						else if (fastGouraud)
+						{
+							for (int k = 0; k < runLen; k++, x++)
+							{
+								if (stencilRow[x] == StencilRef && z <= depthRow[x])
+								{
+									uint32_t outColor = diffPixels[((vFixed >> 16) & diffVMask) * diffWidth + ((uFixed >> 16) & diffUMask)];
+									int ir = rFixed >> 8; if (ir < 0) ir = 0; else if (ir > 512) ir = 512;
+									int ig = gFixed >> 8; if (ig < 0) ig = 0; else if (ig > 512) ig = 512;
+									int ib = bFixed >> 8; if (ib < 0) ib = 0; else if (ib > 512) ib = 512;
+									uint32_t ob = ((outColor & 0xff) * static_cast<uint32_t>(ib)) >> 8;
+									uint32_t og = (((outColor >> 8) & 0xff) * static_cast<uint32_t>(ig)) >> 8;
+									uint32_t or_ = (((outColor >> 16) & 0xff) * static_cast<uint32_t>(ir)) >> 8;
+									if (ob > 255) ob = 255;
+									if (og > 255) og = 255;
+									if (or_ > 255) or_ = 255;
+									colorRow[x] = 0xff000000u | (or_ << 16) | (og << 8) | ob;
+									depthRow[x] = z;
+								}
+								z += dzdx;
+								uFixed += duFixed;
+								vFixed += dvFixed;
+								rFixed += drFixed;
+								gFixed += dgFixed;
+								bFixed += dbFixed;
+							}
+						}
+						else if (fastUnlit)
+						{
+							for (int k = 0; k < runLen; k++, x++)
+							{
+								if (stencilRow[x] == StencilRef && z <= depthRow[x])
+								{
+									uint32_t outColor = diffPixels[((vFixed >> 16) & diffVMask) * diffWidth + ((uFixed >> 16) & diffUMask)];
+									colorRow[x] = outColor | 0xff000000u;
+									depthRow[x] = z;
+								}
+								z += dzdx;
+								uFixed += duFixed;
+								vFixed += dvFixed;
+							}
+						}
+						else
+						{
+							for (int k = 0; k < runLen; k++, x++)
+							{
+								if (stencilRow[x] == StencilRef && z <= depthRow[x])
+								{
+									uint32_t texel = SampleTexture(diffMip, uFixed >> 16, vFixed >> 16);
+									if (!alphaTest || ((texel >> 24) >= 128))
+									{
+										uint32_t outColor = texel;
+										if (lmMip)
+										{
+											uint32_t lm = SampleTexture(*lmMip, luFixed >> 16, lvFixed >> 16);
+											uint32_t tb = outColor & 0xff;
+											uint32_t tg = (outColor >> 8) & 0xff;
+											uint32_t tr = (outColor >> 16) & 0xff;
+											uint32_t lb = lm & 0xff;
+											uint32_t lg = (lm >> 8) & 0xff;
+											uint32_t lr = (lm >> 16) & 0xff;
+											uint32_t ob = std::min<uint32_t>((tb * lb) >> lmShift, 255);
+											uint32_t og = std::min<uint32_t>((tg * lg) >> lmShift, 255);
+											uint32_t or_ = std::min<uint32_t>((tr * lr) >> lmShift, 255);
+											outColor = (outColor & 0xff000000u) | (or_ << 16) | (og << 8) | ob;
+										}
+										else if (gouraudLit)
+										{
+											int ir = std::clamp(rFixed >> 8, 0, 512);
+											int ig = std::clamp(gFixed >> 8, 0, 512);
+											int ib = std::clamp(bFixed >> 8, 0, 512);
+											uint32_t ob = std::min<uint32_t>(((outColor & 0xff) * static_cast<uint32_t>(ib)) >> 8, 255);
+											uint32_t og = std::min<uint32_t>((((outColor >> 8) & 0xff) * static_cast<uint32_t>(ig)) >> 8, 255);
+											uint32_t or_ = std::min<uint32_t>((((outColor >> 16) & 0xff) * static_cast<uint32_t>(ir)) >> 8, 255);
+											outColor = (outColor & 0xff000000u) | (or_ << 16) | (og << 8) | ob;
+										}
+
+										if (writeColor)
+										{
+											colorRow[x] = needsBlend ? BlendPixels(outColor, colorRow[x], polyFlags) : (outColor | 0xff000000u);
+										}
+										if (writeDepth)
+										{
+											depthRow[x] = z;
+										}
+									}
+								}
+
+								z += dzdx;
+								uFixed += duFixed;
+								vFixed += dvFixed;
+								luFixed += dluFixed;
+								lvFixed += dlvFixed;
+								rFixed += drFixed;
+								gFixed += dgFixed;
+								bFixed += dbFixed;
+							}
+						}
+
+						invW = invWEnd;
+						uow += dudx * runLen;
+						vow += dvdx * runLen;
+						luow += dludx * runLen;
+						lvow += dlvdx * runLen;
 					}
-
-					z += dzdx;
-					uFixed += duFixed;
-					vFixed += dvFixed;
-					luFixed += dluFixed;
-					lvFixed += dlvFixed;
-					cr += drdx;
-					cg += dgdx;
-					cb += dbdx;
 				}
-
-				invW = invWEnd;
-				uow += dudx * runLen;
-				vow += dvdx * runLen;
-				luow += dludx * runLen;
-				lvow += dlvdx * runLen;
 			}
-		}
 
-		rowE0 += e0dy;
-		rowE1 += e1dy;
-		rowE2 += e2dy;
-		rowZ += dzdy;
-		rowW += dwdy;
-		rowU += dudy;
-		rowV += dvdy;
-		rowLU += dludy;
-		rowLV += dlvdy;
-		rowR += drdy;
-		rowG += dgdy;
-		rowB += dbdy;
+			xL += dxLdy;
+			xR += dxRdy;
+			rowZBase += dzdy;
+			rowWBase += dwdy;
+			rowUBase += dudy;
+			rowVBase += dvdy;
+			rowLUBase += dludy;
+			rowLVBase += dlvdy;
+			rowRBase += drdy;
+			rowGBase += dgdy;
+			rowBBase += dbdy;
+		}
+	};
+
+	float dxLongDy = (vBot->X - vTop->X) * FastRecip(dyLong);
+	float dyTop = vMid->Y - vTop->Y;
+	float dyBot = vBot->Y - vMid->Y;
+	float xLongAtMid = vTop->X + dyTop * dxLongDy;
+	int yMid = FastCeilHalf(vMid->Y);
+
+	if (vMid->X < xLongAtMid)
+	{
+		// vMid is on the left, vTop->vBot is on the right
+		if (dyTop > 1e-6f)
+		{
+			float dxTopDy = (vMid->X - vTop->X) * FastRecip(dyTop);
+			rasterizeHalf(triMinY, yMid - 1, vTop->X, vTop->Y, dxTopDy, vTop->X, vTop->Y, dxLongDy);
+		}
+		if (dyBot > 1e-6f)
+		{
+			float dxBotDy = (vBot->X - vMid->X) * FastRecip(dyBot);
+			rasterizeHalf(yMid, triMaxY, vMid->X, vMid->Y, dxBotDy, vTop->X, vTop->Y, dxLongDy);
+		}
+	}
+	else
+	{
+		// vTop->vBot is on the left, vMid is on the right
+		if (dyTop > 1e-6f)
+		{
+			float dxTopDy = (vMid->X - vTop->X) * FastRecip(dyTop);
+			rasterizeHalf(triMinY, yMid - 1, vTop->X, vTop->Y, dxLongDy, vTop->X, vTop->Y, dxTopDy);
+		}
+		if (dyBot > 1e-6f)
+		{
+			float dxBotDy = (vBot->X - vMid->X) * FastRecip(dyBot);
+			rasterizeHalf(yMid, triMaxY, vTop->X, vTop->Y, dxLongDy, vMid->X, vMid->Y, dxBotDy);
+		}
 	}
 }
 

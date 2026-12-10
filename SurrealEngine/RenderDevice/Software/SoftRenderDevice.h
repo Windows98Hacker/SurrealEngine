@@ -30,6 +30,7 @@ public:
 	void SetSceneNode(SceneNode* Frame) override;
 	void PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags) override;
 	bool SupportsTextureFormat(TextureFormat Format) override;
+	bool SupportsFogmaps() const override { return false; }
 	void UpdateTextureRect(TextureInfo& Info, int U, int V, int UL, int VL) override;
 
 	// Helper for headless tests without a Widget

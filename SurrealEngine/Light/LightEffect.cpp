@@ -6,8 +6,8 @@
 #include "Packages/Engine/Actors/Info/ULevelInfo.h"
 #include "Math/coords.h"
 
-#ifdef USE_SSE2
-#include <immintrin.h>
+#ifdef USE_SSE1
+#include <xmmintrin.h>
 #endif
 #ifdef USE_NEON
 #include <arm_neon.h>
@@ -76,7 +76,7 @@ void LightEffect::NoneEffect(LightEffectArgs* args)
 	const float* shadowmap = args->shadowmap;
 	float* result = args->result;
 
-#ifdef USE_SSE2
+#ifdef USE_SSE1
 	__m128 mmLightLocationX = _mm_set_ps1(lightLocationX);
 	__m128 mmLightLocationY = _mm_set_ps1(lightLocationY);
 	__m128 mmLightLocationZ = _mm_set_ps1(lightLocationZ);
@@ -200,7 +200,7 @@ void LightEffect::NoneEffect(LightEffectArgs* args)
 		float unitdistsqr = lensqr * invRadiusSquared;
 		if (unitdistsqr < 1.0f)
 		{
-#ifdef USE_SSE2
+#ifdef USE_SSE1
 			float len = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(lensqr)));
 #else
 			float len = std::sqrt(lensqr);
@@ -279,7 +279,7 @@ void LightEffect::SlowWaveEffect(LightEffectArgs* args)
 		float distsqr = lensqr * invRadiusSquared;
 		if (distsqr < 1.0f)
 		{
-#ifdef USE_SSE2
+#ifdef USE_SSE1
 			float len = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(lensqr)));
 #else
 			float len = std::sqrt(lensqr);
@@ -314,7 +314,7 @@ void LightEffect::FastWaveEffect(LightEffectArgs* args)
 		float distsqr = lensqr * invRadiusSquared;
 		if (distsqr < 1.0f)
 		{
-#ifdef USE_SSE2
+#ifdef USE_SSE1
 			float len = _mm_cvtss_f32(_mm_sqrt_ss(_mm_set_ss(lensqr)));
 #else
 			float len = std::sqrt(lensqr);
@@ -372,7 +372,7 @@ void LightEffect::SpotlightEffect(LightEffectArgs* args)
 			float distsqr = lensqr * invRadiusSquared;
 			if (distsqr < 1.0f)
 			{
-#ifdef USE_SSE2
+#ifdef USE_SSE1
 				float rcplen = _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(lensqr)));
 #else
 				float rcplen = 1.0f / std::sqrt(lensqr);
@@ -434,7 +434,7 @@ void LightEffect::SearchlightEffect(LightEffectArgs* args)
 		float distsqr = lensqr * invRadiusSquared;
 		if (distsqr < 1.0f && lightCosOuterAngle < 1.0f)
 		{
-#ifdef USE_SSE2
+#ifdef USE_SSE1
 			float rcplen = _mm_cvtss_f32(_mm_rsqrt_ss(_mm_set_ss(lensqr)));
 #else
 			float rcplen = 1.0f / std::sqrt(lensqr);

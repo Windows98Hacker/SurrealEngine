@@ -30,6 +30,7 @@ public:
 	void SetSceneNode(SceneNode* Frame) override;
 	void PrecacheTexture(TextureInfo& Info, uint32_t PolyFlags) override;
 	bool SupportsTextureFormat(TextureFormat Format) override;
+	bool SupportsFogmaps() const override { return false; }
 	void UpdateTextureRect(TextureInfo& Info, int U, int V, int UL, int VL) override;
 
 private:
@@ -65,6 +66,10 @@ private:
 	int StencilRef = 0;
 	bool IsLocked = false;
 	uint64_t FrameIndex = 0;
+
+	GLuint BoundTex[2] = { 0, 0 };
+	bool UnitEnabled[2] = { false, false };
+	int ActiveUnit = 0;
 
 	std::vector<GL1Vertex> vertexScratch;
 };

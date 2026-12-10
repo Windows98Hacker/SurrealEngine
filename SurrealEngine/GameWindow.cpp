@@ -10,7 +10,7 @@
 #include <surrealgpu/vulkanbuilders.h>
 #endif
 
-GameWindow::GameWindow(GameWindowHost* windowHost, RenderAPI renderAPI) : Widget(nullptr, WidgetType::Window, renderAPI), windowHost(windowHost)
+GameWindow::GameWindow(GameWindowHost* windowHost, RenderAPI renderAPI) : Widget(nullptr, WidgetType::Window, renderAPI), windowHost(windowHost), isSoftwareRenderer(renderAPI == RenderAPI::Bitmap)
 {
 	SetWindowIcon({
 		Image::LoadResource("surreal-engine-icon-16.png"),
@@ -32,14 +32,25 @@ RenderDevice* GameWindow::GetRenderDevice()
 	return device.get();
 }
 
+int GameWindow::GetRenderScale() const
+{
+	if (!isSoftwareRenderer)
+		return 1;
+	return LauncherSettings::Get().RenderDevice.GetEffectiveRenderScale(
+		const_cast<GameWindow*>(this)->GetNativePixelWidth(),
+		const_cast<GameWindow*>(this)->GetNativePixelHeight());
+}
+
 int GameWindow::GetPixelWidth()
 {
-	return GetNativePixelWidth();
+	int scale = GetRenderScale();
+	return std::max(1, GetNativePixelWidth() / scale);
 }
 
 int GameWindow::GetPixelHeight()
 {
-	return GetNativePixelHeight();
+	int scale = GetRenderScale();
+	return std::max(1, GetNativePixelHeight() / scale);
 }
 
 void GameWindow::ToggleWindowFullscreen(Size newResolution)
@@ -88,31 +99,41 @@ void GameWindow::OnPaint(Canvas* canvas)
 
 bool GameWindow::OnMouseDown(const Point& pos, InputKey key)
 {
-	windowHost->OnWindowMouseDown(pos, (EInputKey)key);
+	int scale = GetRenderScale();
+	Point scaledPos(pos.x / scale, pos.y / scale);
+	windowHost->OnWindowMouseDown(scaledPos, (EInputKey)key);
 	return true;
 }
 
 bool GameWindow::OnMouseDoubleclick(const Point& pos, InputKey key)
 {
-	windowHost->OnWindowMouseDoubleclick(pos, (EInputKey)key);
+	int scale = GetRenderScale();
+	Point scaledPos(pos.x / scale, pos.y / scale);
+	windowHost->OnWindowMouseDoubleclick(scaledPos, (EInputKey)key);
 	return true;
 }
 
 bool GameWindow::OnMouseUp(const Point& pos, InputKey key)
 {
-	windowHost->OnWindowMouseUp(pos, (EInputKey)key);
+	int scale = GetRenderScale();
+	Point scaledPos(pos.x / scale, pos.y / scale);
+	windowHost->OnWindowMouseUp(scaledPos, (EInputKey)key);
 	return true;
 }
 
 bool GameWindow::OnMouseWheel(const Point& pos, InputKey key)
 {
-	windowHost->OnWindowMouseWheel(pos, (EInputKey)key);
+	int scale = GetRenderScale();
+	Point scaledPos(pos.x / scale, pos.y / scale);
+	windowHost->OnWindowMouseWheel(scaledPos, (EInputKey)key);
 	return true;
 }
 
 void GameWindow::OnMouseMove(const Point& pos)
 {
-	windowHost->OnWindowMouseMove(pos);
+	int scale = GetRenderScale();
+	Point scaledPos(pos.x / scale, pos.y / scale);
+	windowHost->OnWindowMouseMove(scaledPos);
 }
 
 void GameWindow::OnRawMouseMove(int dx, int dy)

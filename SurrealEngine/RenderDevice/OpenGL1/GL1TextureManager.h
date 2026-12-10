@@ -24,6 +24,9 @@ struct GL1CachedTexture
 	bool IsNPOT = false;
 	bool HasMipmaps = false;
 	bool Masked = false;
+	GLint AppliedMinFilter = 0;
+	GLint AppliedMagFilter = 0;
+	GLint AppliedWrap = 0;
 	size_t VRAMBytes = 0;
 	uint64_t LastUsedFrame = 0;
 };
@@ -43,6 +46,7 @@ public:
 	bool SupportsTextureFormat(TextureFormat format) const;
 	size_t GetCurrentVRAMUsage() const { return currentVRAMBytes; }
 	size_t GetVRAMBudget() const { return vramBudgetBytes; }
+	bool ConsumeTextureBoundFlag() { bool f = textureBoundExternally; textureBoundExternally = false; return f; }
 
 	// Pure CPU texture conversion helpers (also unit-tested directly)
 	static int NextPowerOfTwo(int v);
@@ -75,6 +79,8 @@ private:
 	};
 
 	void UploadTexture(GL1CachedTexture& tex, const TextureInfo& info, bool masked);
+	bool TrySubImageUpdate(GL1CachedTexture& tex, const TextureInfo& info, bool masked);
+	void DecodeMipToRGBA8(const TextureInfo& info, const UnrealMipmap& mip, bool masked, std::vector<TextureColor>& out);
 	void EnforceVRAMBudget(size_t incomingBytes);
 	void TouchEntry(std::list<CacheEntry>::iterator it);
 
@@ -91,4 +97,5 @@ private:
 	size_t currentVRAMBytes = 0;
 	size_t vramBudgetBytes = 32 * 1024 * 1024;
 	uint64_t currentFrame = 0;
+	bool textureBoundExternally = false;
 };

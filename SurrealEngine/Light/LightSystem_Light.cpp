@@ -318,6 +318,12 @@ void LightSystem::InitVertexLight(VertexLight& out, UActor* actor, UZoneInfo* zo
 
 	out.CameraLocation = engine->CameraLocation;
 
+	if (engine && engine->render && engine->render->Device && !engine->render->Device->SupportsFogmaps())
+	{
+		out.NumFogBalls = 0;
+		return;
+	}
+
 	int fogIndex = 0;
 	for (UActor* light : FogBalls)
 	{
